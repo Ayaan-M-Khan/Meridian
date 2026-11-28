@@ -309,6 +309,15 @@ Each AI app's page has **Model for runs from this app** (for example `sonnet` in
 
 With a Claude API key instead (**Settings → Claude API key**, a regular key, not the Admin key), it uses Claude Opus 5.5 and each response's tokens are recorded under the built-in **Assistant** tool. If you also connect the Claude API (Admin key) integration, your real spend appears there, and the assistant's tokens are left out of the totals so they aren't counted twice. Web search is available with an API key only, is off by default, and is billed on top of tokens.
 
+## Cloud Runner (your app in Google AI Studio)
+
+Automations and background tasks run while Meridian is open. For work that should keep going while your computer is off, build **Meridian Cloud Runner** in your own Google AI Studio and connect it here:
+
+- **The runner** is a small web app in your AI Studio. You sign in with Google and give it Gemini jobs; each runs on its server and keeps its result, any error and its token counts. The first Google account to sign in becomes its owner, and only the owner and the people they add can run jobs, so publishing it doesn't let anyone else spend your Gemini quota.
+- **Connecting it:** in the runner, open **Connect Meridian** and create an access key (shown once; the runner keeps only a scrambled copy). In Meridian, **Connect a tool → Cloud Runner (AI Studio)** and paste the feed URL, a space, then the key.
+- **What you see here:** its jobs on Tasks (status, result and errors), with an alert when one fails, the map and Usage & Costs (Gemini's token counts per day and model), at each sync of API tools. The first sync brings in earlier jobs quietly, without an alert for each.
+- **What's shared:** Meridian sends the runner only the access key, over HTTPS, and only reads. It can't start, stop or change jobs there. Revoke the key in the runner to cut Meridian off.
+
 ## Task ETAs and the watcher
 
 For every running task, the app works out an expected finish and says what it's based on:
@@ -355,6 +364,7 @@ Run the tests with `npm test`. They are offline; provider APIs are mocked.
 | Cursor (your Cursor account) | Not available | Not shown (plan) | Not available | Not available |
 | Claude API (Admin key) | API, by model | API, by model | Your budget | Your scripts |
 | OpenAI API (Admin key) | API, by model | API, daily total | Your budget | Your scripts |
+| Cloud Runner (your AI Studio app) | Its feed, by model | Not reported | Your budget | Its jobs |
 | Custom agent / automation | Your scripts | Your scripts | Your budget | Your scripts |
 | Perplexity, and tools added by hand in earlier versions | You log it | You log it | Your budget | Your scripts |
 
@@ -401,6 +411,7 @@ Add a module in `server/adapters/` and list it in `server/adapters/index.js`. Th
 - `server/alerts.js`: budget warnings and limits, total-spend ceiling, spending spikes, upcoming scheduled tasks. Each alert is created only once.
 - `server/summary.js`: the daily summary. With a Claude API key in Settings it is written by Claude Opus 5.5 (refusal fallback enabled). Without one, it is built from your data by fixed rules.
 - `server/adapters/local.js`: Claude Code, Codex and Gemini CLI: sign-in checks, log reading, and how to run a prompt through each one.
+- `server/adapters/cloud-runner.js`: the Cloud Runner connection: reads your AI Studio runner's feed (jobs and daily tokens) with the access key you created there.
 - `server/local/cli.js`: finds and runs those apps without a shell (npm's `.cmd` launchers are unwrapped), and opens sign-in and install windows.
 - `server/local/logs.js`: readers for their session logs. Each file is parsed once and cached until it changes.
 - `server/local/mcp-bridge.cjs`: the MCP server a CLI starts to reach the app's functions during a run.

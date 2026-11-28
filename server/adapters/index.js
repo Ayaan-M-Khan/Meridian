@@ -21,6 +21,7 @@
  */
 import anthropic from './anthropic.js';
 import openai from './openai.js';
+import cloudRunner from './cloud-runner.js';
 import { LOCAL_ADAPTERS } from './local.js';
 
 const manual = { usage: 'manual', cost: 'manual', limits: 'manual', tasks: 'webhook', control: 'none' };
@@ -59,6 +60,7 @@ const list = [
   ...LOCAL_ADAPTERS,
   anthropic,
   openai,
+  cloudRunner,
   tracked('custom-agent', 'Custom agent or automation', 'Your own', [
     'Your agent or workflow reports tasks and usage to this app with its ingest token.',
   ], { usage: 'webhook', cost: 'webhook', limits: 'manual', tasks: 'webhook', control: 'none' }),

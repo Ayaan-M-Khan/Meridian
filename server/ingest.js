@@ -61,7 +61,8 @@ export function parseUsage(u, i) {
   };
 }
 
-export function upsertTask(integration, t) {
+/** `silent`: saved without an activity entry or alert, for a first import of a tool's earlier tasks. */
+export function upsertTask(integration, t, { silent = false } = {}) {
   const prev = db.prepare('SELECT id, status FROM tasks WHERE integration_id = ? AND external_id = ?').get(integration.id, t.external_id);
   const now = nowIso();
   // A running task with no start time starts now, so its elapsed time and ETA can be worked out.
@@ -79,7 +80,7 @@ export function upsertTask(integration, t) {
 
   const taskId = prev?.id ?? db.prepare('SELECT id FROM tasks WHERE integration_id = ? AND external_id = ?').get(integration.id, t.external_id).id;
   if (t.status === 'running') recordProgress(taskId, t.progress, now);
-  if (prev?.status !== t.status) announce(integration, taskId, t);
+  if (prev?.status !== t.status && !silent) announce(integration, taskId, t);
   return taskId;
 }
 

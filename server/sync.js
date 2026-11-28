@@ -10,6 +10,28 @@ import { maybeCheckForUpdate } from './updates.js';
 import { maybePrune } from './privacy.js';
 import { AdapterError, addDays, nowIso, startOfUtcDay, startOfUtcMonth, utcDay } from './util.js';
 import { stillBlocked } from './blocked.js';
+import { parseTask, upsertTask } from './ingest.js';
+
+/**
+ * Tasks an API tool reports in its own feed (the Cloud Runner's jobs) are saved like tasks your scripts report. The
+ * first time, its earlier tasks come in without an activity entry or alert each; after that, changes are announced.
+ * A task the tool reports malformed is skipped rather than guessed at.
+ */
+function saveFeedTasks(row, tasks) {
+  const first = !db.prepare('SELECT 1 FROM tasks WHERE integration_id = ? LIMIT 1').get(row.id);
+  let skipped = 0;
+  tasks.forEach((t, i) => {
+    let parsed;
+    try {
+      parsed = parseTask({ ...t, description: typeof t?.model === 'string' && t.model ? `Gemini model: ${t.model.slice(0, 80)}` : t?.description }, i);
+    } catch {
+      skipped++;
+      return;
+    }
+    upsertTask({ id: row.id, name: row.name }, parsed, { silent: first });
+  });
+  return skipped;
+}
 
 const inFlight = new Map();
 const LOCAL_SYNC_MINUTES = 2; // local logs are cheap to read, so local tools stay close to live
@@ -86,6 +108,7 @@ async function runSync(id) {
       }
       const privacy = getSettings().privacy ?? {};
       if (out.sessions && privacy.read_sessions !== false) saveSessions(id, out.sessions, Date.now(), { titles: privacy.session_titles !== false, label: row.name });
+      if (Array.isArray(out.tasks)) saveFeedTasks(row, out.tasks);
       db.prepare('UPDATE integrations SET status = ?, last_sync_at = ?, last_error = ?, data_refreshed_at = ?, meta = ? WHERE id = ?').run(
         status, nowIso(), blocked?.reason ?? null, out.dataRefreshedAt ?? null, meta, id);
     });

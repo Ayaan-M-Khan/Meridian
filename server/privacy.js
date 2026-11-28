@@ -28,6 +28,12 @@ export const DATA_FLOWS = [
     terms: 'Read only. Keys are encrypted on this computer.',
   },
   {
+    to: 'Your Cloud Runner (your app in Google AI Studio), if you connect it',
+    what: 'The access key you created in the runner, to read your jobs and their token counts. Nothing else is sent to it.',
+    when: 'On each sync of API tools, only if you connected it.',
+    terms: 'Read only. The key is encrypted on this computer; revoke it in the runner to cut Meridian off.',
+  },
+  {
     to: 'Google, if you sign in with Google',
     what: 'Sign-in happens on Google’s own page in your browser. The app receives your Google account’s ID and email, to match it to your account here, and nothing else from Google.',
     when: 'Only when you link a Google account or choose Continue with Google.',
