@@ -29,8 +29,8 @@ export const DATA_FLOWS = [
   },
   {
     to: 'Your Cloud Runner (your app in Google AI Studio), if you connect it',
-    what: 'The access key you created in the runner, to read your jobs and their token counts. With cloud sync on, also an encrypted copy of what a backup file holds, which only your passphrase opens. The passphrase never leaves this computer.',
-    when: 'On each sync of API tools, only if you connected it. With cloud sync on, at most once an hour when something changed, and when you back up or restore.',
+    what: 'Its access key (one you created there, or one it made when you signed in to it from Meridian), to read your jobs and their token counts. With cloud sync on, also an encrypted copy of what a backup file holds, which only your passphrase opens. The passphrase never leaves this computer.',
+    when: 'On each sync of API tools, only if you connected it. With cloud sync on, at most once an hour when something changed, and when you back up or restore. Signing in sends it this computer’s name, shown on the runner’s Allow page and its key list.',
     terms: 'The key is encrypted on this computer; revoke it in the runner to cut Meridian off. The runner keeps the newest five copies in its Google Cloud project, and can’t read them.',
   },
   {

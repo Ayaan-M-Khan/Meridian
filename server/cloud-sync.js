@@ -138,7 +138,7 @@ async function call(conn, method, path = '', body) {
   } catch {
     throw new HttpError(424, `Couldn’t reach the runner at ${conn.host}. Check that it’s published, then try again.`);
   }
-  if (res.status === 401 || res.status === 403) throw new HttpError(424, 'The runner refused the access key. Create a new key in its Connect Meridian panel and add it again on the Cloud Runner tool’s page.');
+  if (res.status === 401 || res.status === 403) throw new HttpError(424, 'The runner refused the access key. Sign in to it again with Google here, or add a new key on the Cloud Runner tool’s page.');
   if (res.status === 404) throw path ? new HttpError(404, 'That backup is no longer in the cloud.') : new HttpError(424, REPUBLISH);
   if (res.status === 413) throw new HttpError(424, 'Your data is too large for the runner to keep (over 16 MB once compressed).');
   if (res.status === 429) throw new HttpError(424, 'The runner is limiting requests right now. Try again in an hour.');
@@ -240,6 +240,23 @@ export function maybeCloudSync(now = Date.now()) {
   return backUpNow().catch(() => null);
 }
 
+/**
+ * The runner's address, to fill in when you sign in to it: from the Cloud Runner connection, or the last address you
+ * signed in to. Not secret: it's the web address of your runner's page.
+ */
+function runnerAddress(row) {
+  if (row) {
+    try {
+      const url = new URL(parseConnection(decrypt(row.secret_enc, row.id)).url);
+      return url.protocol === 'https:' ? url.host : url.origin;
+    } catch {
+      /* fall back to the last address used */
+    }
+  }
+  const saved = getRaw('cloud_runner_address');
+  return typeof saved === 'string' ? saved : null;
+}
+
 /** Cloud sync as the Settings page shows it. */
 export function cloudSyncView() {
   const cfg = config();
@@ -247,7 +264,8 @@ export function cloudSyncView() {
   const on = isOn(cfg);
   const last = Math.max(lastCheck, Date.parse(cfg?.last_attempt_at ?? '') || 0);
   return {
-    connection: row ? { id: row.id, name: row.name, enabled: Boolean(row.enabled) } : null,
+    connection: row ? { id: row.id, name: row.name, enabled: Boolean(row.enabled), status: row.status, error: row.status === 'error' ? row.last_error : null } : null,
+    runner_address: runnerAddress(row),
     enabled: on,
     device: on ? cfg.device : defaultDevice(),
     last_upload_at: on ? cfg.last_upload_at ?? null : null,

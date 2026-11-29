@@ -19,6 +19,7 @@ import { createThread, deleteThread, listThreads, renameThread, sendMessage, sto
 import { ROLES, lineupView, startTeamTask, teamRunningCount } from './team.js';
 import { makeBackup, restoreBackup } from './backup.js';
 import { backUpNow, cloudSyncView, deleteCloudBackups, disableCloudSync, enableCloudSync, keepThroughRestore, listCloudBackups, restoreFromCloud } from './cloud-sync.js';
+import { cancelRunnerLink, pollRunnerLink, startRunnerLink } from './cloud-link.js';
 import { CATEGORIES, classify, routeTask } from './router.js';
 import { buildStats } from './stats.js';
 import { createAutomation, deleteAutomation, listAutomations, resumeAutomations, runAutomation, updateAutomation } from './automations.js';
@@ -395,6 +396,14 @@ export function apiRoutes(app) {
     const counts = restoreBackup(backup, { keep: keepThroughRestore() });
     afterRestore();
     res.json({ ok: true, ...counts });
+  });
+
+  // ── Connecting the Cloud Runner by signing in with Google (cloud-link.js) ──
+  app.post('/api/cloud-runner/link/start', (req, res) => res.json(startRunnerLink(req, { runner: req.body?.runner, device: req.body?.device })));
+  app.post('/api/cloud-runner/link/poll', (req, res) => res.json(pollRunnerLink(req.body?.flow)));
+  app.post('/api/cloud-runner/link/cancel', (req, res) => {
+    cancelRunnerLink(req.body?.flow);
+    res.json({ ok: true });
   });
 
   // ── Cloud sync (cloud-sync.js): an encrypted copy of your data in your Cloud Runner ──

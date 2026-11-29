@@ -593,6 +593,10 @@ td.na { color: var(--text-3); }
 .cloud-list { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-sub); }
 .cloud-list-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; min-height: 28px; }
 .cloud-list .callout { margin-bottom: 10px; }
+.runner-wait { display: flex; align-items: center; gap: 10px; }
+#cloud-sync .callout + .cloud-form, #cloud-sync .callout + .form-actions { margin-top: 10px; }
+.welcome-restore { margin: 0; color: var(--text-2); }
+.welcome-restore button.link { font-size: inherit; }
 label.btn { position: relative; }
 label.btn.disabled { opacity: 0.5; pointer-events: none; }
 
@@ -1047,9 +1051,10 @@ th { color: var(--text-3); }
 .si-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .si-btn.primary:hover { background: color-mix(in srgb, var(--accent) 88%, #000); }
 .si-btn:disabled { opacity: 0.6; cursor: default; }
-/* Google's sign-in button, light version: white, grey outline, dark text, the "G" on the left. */
-.si-btn.google, .btn.google-btn { background: #ffffff; border: 1px solid #747775; color: #1f1f1f; font-weight: 500; }
-.si-btn.google:hover, .btn.google-btn:hover { background: #f7f8f8; box-shadow: 0 1px 3px rgba(60, 64, 67, 0.25); }
+/* Google's sign-in button, light version: white, grey outline, dark text, the "G" on the left. The :not()s match the
+   specificity of the plain-button rule further up, which would otherwise paint it dark under its dark text. */
+.si-btn.google, .btn.google-btn:not(.primary):not(.ghost):not(.danger) { background: #ffffff; border: 1px solid #747775; color: #1f1f1f; font-weight: 500; }
+.si-btn.google:hover, .btn.google-btn:not(.primary):not(.ghost):not(.danger):hover { background: #f7f8f8; box-shadow: 0 1px 3px rgba(60, 64, 67, 0.25); }
 .btn.google-btn svg { width: 18px; height: 18px; }
 .si-or { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--text-3); }
 .si-or::before, .si-or::after { content: ""; flex: 1; height: 1px; background: var(--border); }

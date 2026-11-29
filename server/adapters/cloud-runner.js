@@ -47,7 +47,7 @@ export async function readFeed(secret, { fetchImpl = fetch } = {}) {
   } catch {
     throw new AdapterError(`Couldn’t reach the runner at ${host}. Check that it’s published and the feed URL is right.`);
   }
-  if (res.status === 401 || res.status === 403) throw new AdapterError('The runner refused the access key. Create a new key in its Connect Meridian panel and paste it here again.');
+  if (res.status === 401 || res.status === 403) throw new AdapterError('The runner refused the access key. Sign in to it again in Settings → Cloud sync, or create a new key in its Connect Meridian panel and paste it here.');
   if (res.status === 404) throw new AdapterError(`The runner at ${host} has no feed at that address. Copy the feed URL again from its Connect Meridian panel.`);
   if (res.status === 429) throw new AdapterError('The runner is limiting requests right now. Meridian tries again at the next sync.');
   if (!res.ok) throw new AdapterError(`The runner returned an error (${res.status}). Meridian tries again at the next sync.`);
@@ -90,7 +90,7 @@ export default {
   credential: {
     label: 'Feed URL and access key',
     placeholder: 'https://…/api/meridian/feed mcr_…',
-    help: 'In the runner, open Connect Meridian and create an access key. Paste the feed URL, a space, then the key.',
+    help: 'In the runner, open Connect Meridian and create an access key. Paste the feed URL, a space, then the key. Or skip the key: Settings → Cloud sync → Sign in with Google.',
   },
   capabilities: { usage: 'api', cost: 'none', limits: 'manual', tasks: 'api', control: 'none' },
   notes: [

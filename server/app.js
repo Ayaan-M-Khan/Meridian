@@ -7,6 +7,7 @@ import { ingestHandler } from './ingest.js';
 import { startScheduler } from './sync.js';
 import { recoverRuns } from './runner.js';
 import { bridgeHandler, setBridgeBase } from './engines.js';
+import { runnerLinkCallback } from './cloud-link.js';
 import { HttpError } from './util.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -65,6 +66,8 @@ function createApp({ loopbackOnly = true } = {}) {
   });
   app.post('/api/ingest/:id', ingestHandler);
   app.post('/api/bridge/:run', bridgeHandler);
+  // Your runner sends the browser back here after you allow Meridian (cloud-link.js); the one-time state is the check.
+  app.get('/api/cloud-runner/link/callback', runnerLinkCallback);
   app.use('/api', requireAuth);
   securityRoutes(app);
   apiRoutes(app);

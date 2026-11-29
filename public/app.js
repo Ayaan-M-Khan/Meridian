@@ -1915,11 +1915,13 @@ function cloudSyncCard(d) {
   if (!c) return wrap('<p class="muted small">Loading…</p>');
   const intro = '<p class="muted small">Keeps an encrypted copy of your tools, tasks and their results, conversations, alerts and settings in your Cloud Runner, your own app in Google AI Studio. On another computer, connect the same runner and restore the copy there. It’s encrypted on this computer with your passphrase, which never leaves it, so neither the runner nor Google can read it. Like a backup file, it never includes your password or API keys.</p>';
   if (!c.connection) {
-    return wrap(`${intro}<div class="callout info small">Connect your Cloud Runner first, with an access key from its Connect Meridian panel. Then turn on cloud sync here, or restore a copy from another computer.</div>
-      <div class="form-actions"><button class="btn" data-action="add-tool" ${dis}>${ICON.plus}Connect the Cloud Runner</button></div>`);
+    return wrap(`${intro}<p class="small"><b>First, connect your Cloud Runner.</b> Then turn on cloud sync here, or restore a copy from another computer.</p>${runnerLinkBlock(c, d)}`);
   }
   let status = '';
-  if (c.enabled && c.last_error) status = `<div class="callout warn small">Couldn’t back up${c.last_upload_at ? ` (the last copy is from ${esc(rel(c.last_upload_at))})` : ''}: ${esc(c.last_error)}</div>`;
+  // A refused key (revoked in the runner, say) is fixed by signing in again, which makes a new one.
+  const refused = [c.connection.error, c.enabled ? c.last_error : null].some((e) => e && /refused the access key/.test(e));
+  if (refused) status = `<div class="callout warn small">Your runner no longer accepts this computer’s access key, so nothing can sync. Sign in again to connect.</div>${runnerLinkBlock(c, d, { again: true })}`;
+  else if (c.enabled && c.last_error) status = `<div class="callout warn small">Couldn’t back up${c.last_upload_at ? ` (the last copy is from ${esc(rel(c.last_upload_at))})` : ''}: ${esc(c.last_error)}</div>`;
   else if (c.enabled) {
     const dev = `<b>${esc(c.device)}</b>`;
     status = `<p class="small">${c.busy ? `Uploading a copy from ${dev}…` : c.last_upload_at ? `The last copy from ${dev} went up ${esc(rel(c.last_upload_at))}.` : `No copy from ${dev} in the cloud yet; one goes up within the hour.`} Meridian checks once an hour and uploads a new copy only when something changed.</p>`;
@@ -1934,6 +1936,78 @@ function cloudSyncCard(d) {
     ${S.cloudSetupOpen && !c.enabled ? cloudSetupForm(c) : `<div class="form-actions">${actions}</div>`}
     ${S.cloudBackups ? cloudBackupsList(d) : ''}
     <p class="fine">Uses your Cloud Runner connection (${esc(c.connection.name)}) and its access key; there’s nothing else to paste. The runner keeps the newest five copies in its Google Cloud project.</p>`);
+}
+
+/** Signing in to your runner with Google instead of pasting a key (server/cloud-link.js), or the wait while you allow it. */
+function runnerLinkBlock(c, d, { again = false } = {}) {
+  const dis = d.demo ? 'disabled' : '';
+  if (S.runnerLink) {
+    return `<div class="callout info small runner-wait"><span class="spin"></span><span>Your browser opened your runner. Sign in with Google there and click <b>Allow</b>; Meridian connects by itself.</span></div>
+      <div class="form-actions"><button class="btn small" data-action="runner-link-open">${ICON.external}Open the page again</button><button class="btn ghost small" data-action="runner-link-cancel">Cancel</button></div>`;
+  }
+  return `<form class="cloud-form" data-form="runner-link">
+    <div class="field"><label for="rl-addr">Your runner’s address</label><input class="input" id="rl-addr" name="runner" value="${esc(c.runner_address ?? '')}" placeholder="your-runner.ai.studio" maxlength="300" required spellcheck="false" autocomplete="off"></div>
+    <div class="form-actions"><button class="btn google-btn" type="submit" ${dis}>${GOOGLE_G}<span>${again ? 'Sign in with Google again' : 'Sign in with Google'}</span></button>${again ? '' : `<button class="btn ghost" type="button" data-action="add-tool" ${dis}>Use an access key instead</button>`}</div>
+    <p class="fine">Your browser opens your runner. Sign in with Google there and allow Meridian on this computer, and Meridian connects by itself: there’s no key to copy. The address is the one your browser shows on the runner’s page.</p>
+    ${S.runnerLinkError ? `<div class="error-text">${esc(S.runnerLinkError)}</div>` : ''}<div class="error-text" data-error></div>
+  </form>`;
+}
+
+/** Opens your runner's sign-in page in the browser and waits until you allow Meridian there. */
+async function runnerLink(runner) {
+  const r = await api('/api/cloud-runner/link/start', { method: 'POST', body: { runner, device: S.cloudSync?.device } });
+  stopRunnerLink(false);
+  S.runnerLinkError = null;
+  S.runnerLink = { flow: r.flow, url: r.url, started: Date.now() };
+  window.open(r.url, '_blank', 'noopener');
+  redrawCloudSync();
+  const tick = async () => {
+    const l = S.runnerLink;
+    if (!l || l.flow !== r.flow) return;
+    if (Date.now() - l.started > 10 * 60_000) {
+      stopRunnerLink();
+      S.runnerLinkError = 'Signing in took too long. Try again.';
+      return redrawCloudSync();
+    }
+    let p;
+    try {
+      p = await api('/api/cloud-runner/link/poll', { method: 'POST', body: { flow: l.flow } });
+    } catch {
+      l.timer = setTimeout(tick, 3000);
+      return;
+    }
+    if (p.status === 'pending') {
+      l.timer = setTimeout(tick, 1500);
+      return;
+    }
+    S.runnerLink = null;
+    if (p.status !== 'done') {
+      S.runnerLinkError = p.error ?? 'That sign-in expired. Try again.';
+      toast(S.runnerLinkError, true);
+      return redrawCloudSync();
+    }
+    toast(p.added ? 'Connected to your Cloud Runner' : 'Signed in to your Cloud Runner again');
+    await loadCloudSync({ force: true });
+    // On a new computer the next step is usually restoring a copy, so the list is shown straight away.
+    if (!S.cloudSync?.enabled) {
+      try {
+        S.cloudBackups = (await api('/api/cloud-sync/backups')).backups;
+      } catch {
+        /* the card still offers the list */
+      }
+    }
+    redrawCloudSync();
+    load({ force: true });
+  };
+  S.runnerLink.timer = setTimeout(tick, 1500);
+}
+
+function stopRunnerLink(tell = true) {
+  const l = S.runnerLink;
+  if (!l) return;
+  clearTimeout(l.timer);
+  S.runnerLink = null;
+  if (tell) api('/api/cloud-runner/link/cancel', { method: 'POST', body: { flow: l.flow } }).catch(() => {});
 }
 
 function cloudSetupForm(c) {
@@ -1993,8 +2067,9 @@ async function loadCloudSync({ force = false } = {}) {
   try {
     S.cloudSync = await api('/api/cloud-sync');
     S.cloudSyncAt = Date.now();
-    // A half-typed passphrase isn't wiped by a refresh.
-    if (![...document.querySelectorAll('#cloud-sync input[type="password"]')].some((i) => i.value)) redrawCloudSync();
+    // Something being typed in the card (a passphrase, the runner's address) isn't wiped by a refresh.
+    const typing = document.activeElement?.matches?.('#cloud-sync input:not([type="checkbox"])') || [...document.querySelectorAll('#cloud-sync input[type="password"]')].some((i) => i.value);
+    if (!typing) redrawCloudSync();
   } catch (err) {
     toast(err.message, true);
   } finally {
@@ -2433,6 +2508,7 @@ function welcome() {
     <p>Connect the AI apps you already use with your own account. No API keys needed. Their usage, sessions and limits show up here, and you can ask them to do things from this app.</p>
     <div class="welcome-apps">${local === null ? '<div class="faint small"><span class="spin"></span> Looking for AI apps on this computer…</div>' : local.map(item).join('')}</div>
     <div class="form-actions"><button class="btn" data-action="add-tool">${ICON.key}Connect with an API key or track a tool</button><button class="btn ghost" data-action="toggle-demo">Explore with demo data</button></div>
+    <p class="small welcome-restore">Used Meridian on another computer? <button class="link" data-action="go-cloud-sync">Bring it here from your Cloud Runner</button></p>
   </section>`;
 }
 
@@ -3195,6 +3271,9 @@ const FORMS = {
     toast('Google account unlinked');
     await loadSecurity();
   },
+  async 'runner-link'(fd) {
+    await runnerLink(fd.runner);
+  },
   async 'cloud-on'(fd) {
     if (fd.passphrase !== fd.confirm) throw new Error('The two passphrases don’t match.');
     const r = await api('/api/cloud-sync/enable', { method: 'POST', body: { passphrase: fd.passphrase, device: fd.device } });
@@ -3323,7 +3402,7 @@ async function onSubmit(e) {
   if (btn) {
     btn.disabled = true;
     btn.textContent = kind === 'add-tool' || kind === 'secret' ? 'Testing connection…' : kind === 'login' ? 'Signing in…' : kind === 'setup' ? 'Creating account…' : kind === 'verify' ? 'Verifying…'
-      : kind === 'cloud-on' ? 'Encrypting and uploading…' : kind === 'cloud-restore' ? 'Restoring…' : 'Saving…';
+      : kind === 'cloud-on' ? 'Encrypting and uploading…' : kind === 'cloud-restore' ? 'Restoring…' : kind === 'runner-link' ? 'Opening your browser…' : 'Saving…';
   }
   try {
     await FORMS[kind](Object.fromEntries(new FormData(form)), form);
@@ -3544,6 +3623,17 @@ const ACTIONS = {
   'cancel-restore'() {
     S.pendingRestore = null;
     $('#restore-confirm').innerHTML = '';
+  },
+  'runner-link-open'() {
+    if (S.runnerLink?.url) window.open(S.runnerLink.url, '_blank', 'noopener');
+  },
+  'runner-link-cancel'() {
+    stopRunnerLink();
+    redrawCloudSync();
+  },
+  'go-cloud-sync'() {
+    location.hash = '#settings';
+    setTimeout(() => $('#cloud-sync')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 250);
   },
   'cloud-setup'() {
     S.cloudSetupOpen = true;
