@@ -602,6 +602,7 @@ async function load({ force = false } = {}) {
   // Settings and the chat keep their own state on screen, so background refreshes leave them alone.
   const keep = ['settings', 'assistant', 'privacy', 'map', 'security'].includes(S.page) && $('#content')?.dataset.page === S.page;
   if (keep && S.page === 'map') refreshMap();
+  if (keep && S.page === 'settings') loadCloudSync(); // a background upload shows on the card
   if (force ? !(S.page === 'assistant' && keep && S.chat.streaming) : !(typing || keep)) renderPage();
   refreshOpenTask();
 }
@@ -1677,7 +1678,7 @@ const VIEWS = {
         <div class="form-actions"><button class="btn" data-action="backup-download" ${dis}>${ICON.download}Download a copy</button>
           ${S.eraseOpen ? '' : `<button class="btn danger" data-action="erase-open" ${dis}>${ICON.trash}Delete everything…</button>`}</div>
         ${S.eraseOpen ? `<form class="pv-erase" data-form="erase">
-          <p><b>This permanently deletes everything Meridian keeps</b>: your account, tools and keys, usage, tasks and results, conversations, alerts, automations and settings. It can’t be undone. The AI apps you connected and their own history aren’t affected. The app then starts over as if newly installed.</p>
+          <p><b>This permanently deletes everything Meridian keeps</b>: your account, tools and keys, usage, tasks and results, conversations, alerts, automations and settings. It can’t be undone. The AI apps you connected and their own history aren’t affected, and neither are copies in your Cloud Runner: delete those first in Settings → Cloud sync. The app then starts over as if newly installed.</p>
           <div class="form-row"><div class="field"><label for="er-pass">Your password</label><input class="input" id="er-pass" name="password" type="password" autocomplete="current-password" required></div>
             <div class="field"><label for="er-confirm">Type DELETE to confirm</label><input class="input" id="er-confirm" name="confirm" autocomplete="off" required pattern="DELETE" spellcheck="false"></div></div>
           <div class="form-actions"><button class="btn danger" type="submit">${ICON.trash}Delete everything</button><button class="btn ghost" type="button" data-action="erase-cancel">Keep my data</button></div>
@@ -1807,6 +1808,8 @@ const VIEWS = {
           <div id="restore-confirm"></div>
         </section>
 
+        ${cloudSyncCard(d)}
+
         <section class="card"><div class="card-head">${ICON.sun}<h3>Appearance, demo and account</h3></div>
           <div class="switch"><span><span class="switch-label">Theme</span><span class="faint small">Saved on this device</span></span>
             <div class="seg" role="group" aria-label="Theme">${['system', 'dark', 'light'].map((v) => `<button type="button" class="seg-btn" data-action="set-theme" data-theme="${v}" aria-pressed="${theme === v}">${cap1(v)}</button>`).join('')}</div></div>
@@ -1898,6 +1901,105 @@ function updateCard(d) {
       <span class="faint small">${u.checked_at ? `Checked ${esc(rel(u.checked_at))}` : 'Not checked yet'}</span></div>
     <p class="fine">Reads the public list of releases on GitHub; no account or data of yours is sent.${u.can_install ? ' Installing keeps your data and settings, and the app opens again by itself.' : d.desktop_app ? '' : ' Running as a server: download the new version and restart it yourself.'}</p>
   </section>`;
+}
+
+// ── Cloud sync (Settings): an encrypted copy of your data in your Cloud Runner (server/cloud-sync.js) ──
+const fmtBytes = (n) => (n == null ? 'size unknown' : n < 1024 ? `${n} bytes` : n < 1024 ** 2 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 ** 2).toFixed(1)} MB`);
+const copies = (n) => `${n} ${n === 1 ? 'copy' : 'copies'}`;
+
+function cloudSyncCard(d) {
+  const c = S.cloudSync;
+  const dis = d.demo ? 'disabled' : '';
+  const tag = c?.enabled ? `<span class="tag ${c.last_error ? 'warn-tag' : 'accent'}">${c.last_error ? 'Needs attention' : 'On'}</span>` : '';
+  const wrap = (body) => `<section class="card" id="cloud-sync"><div class="card-head">${ICON.repeat}<h3>Cloud sync</h3>${tag}</div>${body}</section>`;
+  if (!c) return wrap('<p class="muted small">Loading…</p>');
+  const intro = '<p class="muted small">Keeps an encrypted copy of your tools, tasks and their results, conversations, alerts and settings in your Cloud Runner, your own app in Google AI Studio. On another computer, connect the same runner and restore the copy there. It’s encrypted on this computer with your passphrase, which never leaves it, so neither the runner nor Google can read it. Like a backup file, it never includes your password or API keys.</p>';
+  if (!c.connection) {
+    return wrap(`${intro}<div class="callout info small">Connect your Cloud Runner first, with an access key from its Connect Meridian panel. Then turn on cloud sync here, or restore a copy from another computer.</div>
+      <div class="form-actions"><button class="btn" data-action="add-tool" ${dis}>${ICON.plus}Connect the Cloud Runner</button></div>`);
+  }
+  let status = '';
+  if (c.enabled && c.last_error) status = `<div class="callout warn small">Couldn’t back up${c.last_upload_at ? ` (the last copy is from ${esc(rel(c.last_upload_at))})` : ''}: ${esc(c.last_error)}</div>`;
+  else if (c.enabled) {
+    const dev = `<b>${esc(c.device)}</b>`;
+    status = `<p class="small">${c.busy ? `Uploading a copy from ${dev}…` : c.last_upload_at ? `The last copy from ${dev} went up ${esc(rel(c.last_upload_at))}.` : `No copy from ${dev} in the cloud yet; one goes up within the hour.`} Meridian checks once an hour and uploads a new copy only when something changed.</p>`;
+  }
+  const actions = c.enabled
+    ? `<button class="btn" data-action="cloud-upload" ${dis}>${ICON.refresh}Back up now</button>
+      <button class="btn" data-action="cloud-list" ${dis}>${ICON.download}Copies in the cloud</button>
+      <button class="btn ghost" data-action="cloud-off" ${dis}>Turn off</button>`
+    : `<button class="btn primary" data-action="cloud-setup" ${dis}>${ICON.shield}Turn on cloud sync…</button>
+      <button class="btn" data-action="cloud-list" ${dis}>${ICON.download}Restore from the cloud…</button>`;
+  return wrap(`${intro}${status}
+    ${S.cloudSetupOpen && !c.enabled ? cloudSetupForm(c) : `<div class="form-actions">${actions}</div>`}
+    ${S.cloudBackups ? cloudBackupsList(d) : ''}
+    <p class="fine">Uses your Cloud Runner connection (${esc(c.connection.name)}) and its access key; there’s nothing else to paste. The runner keeps the newest five copies in its Google Cloud project.</p>`);
+}
+
+function cloudSetupForm(c) {
+  return `<form class="cloud-form" data-form="cloud-on">
+    <div class="form-row">
+      <div class="field"><label for="cs-pass">Passphrase</label><input class="input" id="cs-pass" name="passphrase" type="password" autocomplete="new-password" minlength="${c.min_passphrase}" maxlength="1024" required></div>
+      <div class="field"><label for="cs-pass2">Passphrase again</label><input class="input" id="cs-pass2" name="confirm" type="password" autocomplete="new-password" required></div>
+    </div>
+    <div class="field"><label for="cs-device">Name for this computer</label><input class="input" id="cs-device" name="device" maxlength="80" value="${esc(c.device)}"></div>
+    <p class="fine">At least ${c.min_passphrase} characters. Use the same passphrase on your other computers. Meridian can’t recover it, and without it the copies in the cloud can’t be opened, so keep it somewhere safe.</p>
+    <div class="form-actions"><button class="btn primary" type="submit">${ICON.shield}Turn on and back up</button><button class="btn ghost" type="button" data-action="cloud-setup-cancel">Cancel</button></div>
+    <div class="error-text" data-error></div>
+  </form>`;
+}
+
+function cloudBackupsList(d) {
+  const list = S.cloudBackups;
+  const dis = d.demo ? 'disabled' : '';
+  const rows = list.map((b) => {
+    const open = S.cloudRestoreId === b.id;
+    return `<div class="row"><div class="row-main"><div class="row-title">${esc(b.device ?? 'Unknown computer')}</div>
+        <div class="row-sub">${b.created_at ? `Made ${esc(when(b.created_at))}` : 'Date unknown'} · ${esc(fmtBytes(b.size))}${b.app_version ? ` · Meridian ${esc(b.app_version)}` : ''}</div>
+        ${open ? cloudRestoreForm(b) : ''}</div>
+      ${open ? '' : `<button class="btn small" data-action="cloud-restore-open" data-id="${esc(b.id)}" ${dis}>Restore…</button>`}</div>`;
+  }).join('');
+  const del = S.cloudDeleteOpen
+    ? `<div class="callout warn small">Delete all ${copies(list.length)} from the cloud? This can’t be undone. Your data on this computer stays as it is.${S.cloudSync?.enabled ? ' Cloud sync stays on and uploads a new copy within the hour; turn it off first to stop that.' : ''}
+        <div class="form-actions"><button class="btn danger small" data-action="cloud-delete">${ICON.trash}Delete them</button><button class="btn ghost small" data-action="cloud-delete-cancel">Cancel</button></div></div>`
+    : '';
+  return `<div class="cloud-list"><div class="cloud-list-head"><b class="small">In the cloud</b>
+      ${list.length && !S.cloudDeleteOpen ? `<button class="btn small ghost" data-action="cloud-delete-open" ${dis}>${ICON.trash}Delete all…</button>` : ''}</div>
+    ${del}${list.length ? `<div class="rows">${rows}</div>` : '<p class="muted small">No copies in the cloud yet.</p>'}</div>`;
+}
+
+function cloudRestoreForm(b) {
+  return `<form class="callout warn restore-box" data-form="cloud-restore" data-id="${esc(b.id)}">
+    <b>Restore this copy?</b> It replaces everything in the app now: tools, tasks and their results, conversations, alerts, automations and settings. Your account, the Claude API key and the Cloud Runner connection stay as they are; other tools’ keys need adding again.
+    <div class="form-row">
+      <div class="field"><label for="cr-phrase">The copy’s passphrase</label><input class="input" id="cr-phrase" name="passphrase" type="password" autocomplete="off" maxlength="1024" required></div>
+      <div class="field"><label for="cr-password">Your Meridian password</label><input class="input" id="cr-password" name="password" type="password" autocomplete="current-password" required></div>
+    </div>
+    <label class="switch"><span><span class="switch-label">Keep backing up this computer</span><span class="faint small">With the same passphrase, so your computers share one set of copies.</span></span><input type="checkbox" name="keep_syncing" checked></label>
+    <div class="form-actions"><button class="btn danger" type="submit">Replace with this copy</button><button class="btn ghost" type="button" data-action="cloud-restore-cancel">Cancel</button></div>
+    <div class="error-text" data-error></div>
+  </form>`;
+}
+
+/** Redraws just the Cloud sync card, so the rest of Settings (and anything typed there) stays as it is. */
+function redrawCloudSync() {
+  const el = $('#cloud-sync');
+  if (el && S.data) el.outerHTML = cloudSyncCard(S.data);
+}
+
+async function loadCloudSync({ force = false } = {}) {
+  if (S.cloudSyncLoading || (!force && S.cloudSync && Date.now() - S.cloudSyncAt < 30_000)) return;
+  S.cloudSyncLoading = true;
+  try {
+    S.cloudSync = await api('/api/cloud-sync');
+    S.cloudSyncAt = Date.now();
+    // A half-typed passphrase isn't wiped by a refresh.
+    if (![...document.querySelectorAll('#cloud-sync input[type="password"]')].some((i) => i.value)) redrawCloudSync();
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    S.cloudSyncLoading = false;
+  }
 }
 
 // ── Command palette (Ctrl+P, Ctrl+Shift+P for commands) ──────────────────
@@ -2447,6 +2549,9 @@ function chartBase(text, grid) {
 }
 
 const AFTER = {
+  settings() {
+    loadCloudSync();
+  },
   security() {
     if (S.data?.demo || S.secLoading || (S.sec && Date.now() - S.secAt < 20_000)) return;
     loadSecurity();
@@ -3090,6 +3195,28 @@ const FORMS = {
     toast('Google account unlinked');
     await loadSecurity();
   },
+  async 'cloud-on'(fd) {
+    if (fd.passphrase !== fd.confirm) throw new Error('The two passphrases don’t match.');
+    const r = await api('/api/cloud-sync/enable', { method: 'POST', body: { passphrase: fd.passphrase, device: fd.device } });
+    S.cloudSync = r;
+    S.cloudSyncAt = Date.now();
+    S.cloudSetupOpen = false;
+    if (S.cloudBackups) S.cloudBackups = null; // the list is out of date now
+    toast(r.last_error ? 'Cloud sync is on, but the first copy didn’t upload. The card says why.' : 'Cloud sync is on, and the first copy is in your Cloud Runner', Boolean(r.last_error));
+    redrawCloudSync();
+  },
+  async 'cloud-restore'(fd, form) {
+    const r = await api('/api/cloud-sync/restore', { method: 'POST', body: { id: form.dataset.id, passphrase: fd.passphrase, password: fd.password, keep_syncing: fd.keep_syncing === 'on' } });
+    S.cloudSync = r.cloud_sync;
+    S.cloudSyncAt = Date.now();
+    S.cloudRestoreId = null;
+    S.cloudBackups = null;
+    S.local = null;
+    S.chat = { loaded: false, threads: [], thread: null, streaming: false, pending: null, draft: '' };
+    toast(`Restored ${plural(r.tools, 'tool')}, ${plural(r.tasks, 'task')} and ${plural(r.conversations, 'conversation')}${r.from ? ` from ${r.from}` : ''}`);
+    await load({ force: true });
+    renderPage();
+  },
   async erase(fd) {
     if (fd.confirm !== 'DELETE') throw new Error('Type DELETE, in capitals, to confirm.');
     const r = await api('/api/privacy/erase', { method: 'POST', body: { password: fd.password, confirm: fd.confirm } });
@@ -3195,7 +3322,8 @@ async function onSubmit(e) {
   if (errEl) errEl.textContent = '';
   if (btn) {
     btn.disabled = true;
-    btn.textContent = kind === 'add-tool' || kind === 'secret' ? 'Testing connection…' : kind === 'login' ? 'Signing in…' : kind === 'setup' ? 'Creating account…' : kind === 'verify' ? 'Verifying…' : 'Saving…';
+    btn.textContent = kind === 'add-tool' || kind === 'secret' ? 'Testing connection…' : kind === 'login' ? 'Signing in…' : kind === 'setup' ? 'Creating account…' : kind === 'verify' ? 'Verifying…'
+      : kind === 'cloud-on' ? 'Encrypting and uploading…' : kind === 'cloud-restore' ? 'Restoring…' : 'Saving…';
   }
   try {
     await FORMS[kind](Object.fromEntries(new FormData(form)), form);
@@ -3416,6 +3544,78 @@ const ACTIONS = {
   'cancel-restore'() {
     S.pendingRestore = null;
     $('#restore-confirm').innerHTML = '';
+  },
+  'cloud-setup'() {
+    S.cloudSetupOpen = true;
+    redrawCloudSync();
+    $('#cs-pass')?.focus();
+  },
+  'cloud-setup-cancel'() {
+    S.cloudSetupOpen = false;
+    redrawCloudSync();
+  },
+  async 'cloud-upload'(el) {
+    el.disabled = true;
+    try {
+      S.cloudSync = await api('/api/cloud-sync/upload', { method: 'POST' });
+      S.cloudSyncAt = Date.now();
+      if (S.cloudBackups) S.cloudBackups = (await api('/api/cloud-sync/backups')).backups;
+      toast('Copy uploaded to your Cloud Runner');
+      redrawCloudSync();
+    } catch (err) {
+      await loadCloudSync({ force: true }); // the card shows why, too
+      throw err;
+    }
+  },
+  async 'cloud-list'(el) {
+    el.disabled = true;
+    try {
+      const [view, list] = await Promise.all([api('/api/cloud-sync'), api('/api/cloud-sync/backups')]);
+      S.cloudSync = view;
+      S.cloudSyncAt = Date.now();
+      S.cloudBackups = list.backups;
+      S.cloudRestoreId = null;
+      S.cloudDeleteOpen = false;
+      redrawCloudSync();
+    } finally {
+      if (el.isConnected) el.disabled = false;
+    }
+  },
+  async 'cloud-off'(el) {
+    el.disabled = true;
+    S.cloudSync = await api('/api/cloud-sync/disable', { method: 'POST' });
+    S.cloudSyncAt = Date.now();
+    toast('Cloud sync is off. Copies already in the cloud stay until you delete them.');
+    redrawCloudSync();
+  },
+  'cloud-restore-open'(el) {
+    S.cloudRestoreId = el.dataset.id;
+    S.cloudDeleteOpen = false;
+    redrawCloudSync();
+    $('#cr-phrase')?.focus();
+  },
+  'cloud-restore-cancel'() {
+    S.cloudRestoreId = null;
+    redrawCloudSync();
+  },
+  'cloud-delete-open'() {
+    S.cloudDeleteOpen = true;
+    S.cloudRestoreId = null;
+    redrawCloudSync();
+  },
+  'cloud-delete-cancel'() {
+    S.cloudDeleteOpen = false;
+    redrawCloudSync();
+  },
+  async 'cloud-delete'(el) {
+    el.disabled = true;
+    const r = await api('/api/cloud-sync/delete', { method: 'POST' });
+    S.cloudSync = r;
+    S.cloudSyncAt = Date.now();
+    S.cloudBackups = [];
+    S.cloudDeleteOpen = false;
+    toast(r.deleted == null ? 'Deleted the copies in the cloud' : `Deleted ${copies(r.deleted)} from the cloud`);
+    redrawCloudSync();
   },
   'new-claude-task': () => openNewTask(),
   'new-team-task': () => openTeamTask(),

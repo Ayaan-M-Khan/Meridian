@@ -18,6 +18,7 @@ import { openConsole, forgetResolved } from './local/cli.js';
 import { createThread, deleteThread, listThreads, renameThread, sendMessage, stopThread, threadView } from './assistant.js';
 import { ROLES, lineupView, startTeamTask, teamRunningCount } from './team.js';
 import { makeBackup, restoreBackup } from './backup.js';
+import { backUpNow, cloudSyncView, deleteCloudBackups, disableCloudSync, enableCloudSync, keepThroughRestore, listCloudBackups, restoreFromCloud } from './cloud-sync.js';
 import { CATEGORIES, classify, routeTask } from './router.js';
 import { buildStats } from './stats.js';
 import { createAutomation, deleteAutomation, listAutomations, resumeAutomations, runAutomation, updateAutomation } from './automations.js';
@@ -377,17 +378,41 @@ export function apiRoutes(app) {
     res.json(b);
   });
   // Replaces everything, so like erasing it asks for your password again (a session alone isn't enough).
-  app.post('/api/restore', async (req, res) => {
-    const { password, backup } = req.body ?? {};
-    const row = db.prepare('SELECT pass_hash FROM users WHERE id = ?').get(req.user.id);
+  const checkPassword = async (userId, password) => {
+    const row = db.prepare('SELECT pass_hash FROM users WHERE id = ?').get(userId);
     if (!row || typeof password !== 'string' || !(await verifyPassword(password, row.pass_hash))) throw new HttpError(403, 'That password isn’t right.');
-    const counts = restoreBackup(backup);
+  };
+  const afterRestore = () => {
     evaluateAlerts();
     // Tools that read their data again on their own catch up now instead of on the next tick.
     for (const r of db.prepare('SELECT id, adapter FROM integrations WHERE enabled = 1').all()) {
       if (adapters[r.adapter]?.kind === 'local') syncIntegration(r.id).catch(() => {});
     }
+  };
+  app.post('/api/restore', async (req, res) => {
+    const { password, backup } = req.body ?? {};
+    await checkPassword(req.user.id, password);
+    const counts = restoreBackup(backup, { keep: keepThroughRestore() });
+    afterRestore();
     res.json({ ok: true, ...counts });
+  });
+
+  // ── Cloud sync (cloud-sync.js): an encrypted copy of your data in your Cloud Runner ──
+  app.get('/api/cloud-sync', (req, res) => res.json(cloudSyncView()));
+  app.post('/api/cloud-sync/enable', async (req, res) => res.json(await enableCloudSync({ passphrase: req.body?.passphrase, device: req.body?.device })));
+  app.post('/api/cloud-sync/disable', (req, res) => res.json(disableCloudSync()));
+  app.post('/api/cloud-sync/upload', async (req, res) => {
+    await backUpNow({ force: true });
+    res.json(cloudSyncView());
+  });
+  app.get('/api/cloud-sync/backups', async (req, res) => res.json({ backups: await listCloudBackups() }));
+  app.post('/api/cloud-sync/delete', async (req, res) => res.json({ ...(await deleteCloudBackups()), ...cloudSyncView() }));
+  app.post('/api/cloud-sync/restore', async (req, res) => {
+    const { password, id, passphrase, keep_syncing } = req.body ?? {};
+    await checkPassword(req.user.id, password);
+    const counts = await restoreFromCloud({ id, passphrase, keepSyncing: keep_syncing !== false });
+    afterRestore();
+    res.json({ ok: true, ...counts, cloud_sync: cloudSyncView() });
   });
 
   // ── Tasks ──

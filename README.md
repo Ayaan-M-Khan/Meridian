@@ -133,6 +133,7 @@ Meridian keeps everything in one folder on your computer. There's no analytics, 
 - **Where data goes:**
   - To the AI you use, under your own account with that company, only when you chat, run a task or an automation, or the AI writes the summary. Ask all sends the same request to every connected AI.
   - To the usage APIs you connected with a key.
+  - To your Cloud Runner, if you connect it: its access key and, with cloud sync on, encrypted copies of your data that only your passphrase opens.
   - To GitHub for the update check.
   - Nowhere else.
 - **Controls:**
@@ -316,7 +317,19 @@ Automations and background tasks run while Meridian is open. For work that shoul
 - **The runner** is a small web app in your AI Studio. You sign in with Google and give it Gemini jobs; each runs on its server and keeps its result, any error and its token counts. The first Google account to sign in becomes its owner, and only the owner and the people they add can run jobs, so publishing it doesn't let anyone else spend your Gemini quota.
 - **Connecting it:** in the runner, open **Connect Meridian** and create an access key (shown once; the runner keeps only a scrambled copy). In Meridian, **Connect a tool → Cloud Runner (AI Studio)** and paste the feed URL, a space, then the key.
 - **What you see here:** its jobs on Tasks (status, result and errors), with an alert when one fails, the map and Usage & Costs (Gemini's token counts per day and model), at each sync of API tools. The first sync brings in earlier jobs quietly, without an alert for each.
-- **What's shared:** Meridian sends the runner only the access key, over HTTPS, and only reads. It can't start, stop or change jobs there. Revoke the key in the runner to cut Meridian off.
+- **What's shared:** Meridian sends the runner only the access key, over HTTPS, and only reads. It can't start, stop or change jobs there. Revoke the key in the runner to cut Meridian off. With cloud sync on (below), it also sends encrypted copies of your data.
+
+### Cloud sync
+
+**Settings → Cloud sync** keeps an encrypted copy of your data in the runner, so another computer can pick up where this one left off:
+
+- **What's in a copy:** what a backup file holds: tools, tasks and their results, conversations, alerts, automations and settings. Never your password, API keys or ingest tokens.
+- **Encrypted here:** each copy is compressed and encrypted on this computer with AES-256-GCM, using a key made from your passphrase with scrypt. The passphrase never leaves this computer and isn't stored; Meridian keeps the key made from it, encrypted like your API keys. The runner stores data it can't read, in your own Google Cloud project, and keeps the newest five copies.
+- **Turning it on:** connect the Cloud Runner first, then choose a passphrase (at least 10 characters). It uses the connection's access key, so there's nothing else to paste. The first copy goes up straight away; after that Meridian checks once an hour and uploads a new copy only when something changed. **Back up now** uploads one at any time.
+- **On another computer:** install Meridian, sign in to the same runner with the same Google account, create an access key there and connect it (**Connect a tool → Cloud Runner (AI Studio)**). Then **Settings → Cloud sync → Restore from the cloud**, pick a copy, and enter its passphrase and your Meridian password. The restore keeps that computer's Cloud Runner connection, and turns on cloud sync with the same passphrase unless you untick it.
+- **Forgot the passphrase?** It can't be recovered, and nobody can open the copies without it. Turn cloud sync off and on again with a new passphrase; new copies use it.
+- **Deleting copies:** **Copies in the cloud → Delete all** in Meridian, or **Meridian backups** in the runner. Turning cloud sync off stops uploads and forgets the key; copies already in the cloud stay until you delete them. A file restore keeps the Cloud Runner connection while cloud sync is on, so syncing carries on.
+- **Cost:** the runner stores copies in Firestore in your own Google Cloud project. With billing off there, Google can't charge for it; if storage ever ran past the free quota, uploads would fail with a message rather than cost anything.
 
 ## Task ETAs and the watcher
 
@@ -412,6 +425,7 @@ Add a module in `server/adapters/` and list it in `server/adapters/index.js`. Th
 - `server/summary.js`: the daily summary. With a Claude API key in Settings it is written by Claude Opus 5.5 (refusal fallback enabled). Without one, it is built from your data by fixed rules.
 - `server/adapters/local.js`: Claude Code, Codex and Gemini CLI: sign-in checks, log reading, and how to run a prompt through each one.
 - `server/adapters/cloud-runner.js`: the Cloud Runner connection: reads your AI Studio runner's feed (jobs and daily tokens) with the access key you created there.
+- `server/cloud-sync.js`: cloud sync: encrypts a backup with a key made from your passphrase (scrypt, AES-256-GCM), uploads it to the runner's backup storage next to its feed once an hour when something changed, and lists and restores copies.
 - `server/local/cli.js`: finds and runs those apps without a shell (npm's `.cmd` launchers are unwrapped), and opens sign-in and install windows.
 - `server/local/logs.js`: readers for their session logs. Each file is parsed once and cached until it changes.
 - `server/local/mcp-bridge.cjs`: the MCP server a CLI starts to reach the app's functions during a run.

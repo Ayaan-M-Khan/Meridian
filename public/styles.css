@@ -585,6 +585,14 @@ td.na { color: var(--text-3); }
 @media (hover: none) { .bubble-copy { opacity: 1; } }
 .restore-box { margin-top: 12px; line-height: 1.55; }
 .restore-box .form-actions { margin-top: 10px; }
+.restore-box .form-row, .restore-box .switch { margin-top: 10px; }
+/* Cloud sync (Settings) */
+.tag.warn-tag { background: var(--warn-dim); color: var(--warn); }
+.cloud-form { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
+.cloud-form .fine { margin: 0; }
+.cloud-list { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-sub); }
+.cloud-list-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; min-height: 28px; }
+.cloud-list .callout { margin-bottom: 10px; }
 label.btn { position: relative; }
 label.btn.disabled { opacity: 0.5; pointer-events: none; }
 

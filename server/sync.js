@@ -11,6 +11,7 @@ import { maybePrune } from './privacy.js';
 import { AdapterError, addDays, nowIso, startOfUtcDay, startOfUtcMonth, utcDay } from './util.js';
 import { stillBlocked } from './blocked.js';
 import { parseTask, upsertTask } from './ingest.js';
+import { maybeCloudSync } from './cloud-sync.js';
 
 /**
  * Tasks an API tool reports in its own feed (the Cloud Runner's jobs) are saved like tasks your scripts report. The
@@ -152,6 +153,11 @@ async function tick() {
     console.error('[acc] retention:', err);
   }
   maybeCheckForUpdate(getSettings());
+  try {
+    maybeCloudSync(); // runs on its own; failures are recorded and alerted there
+  } catch (err) {
+    console.error('[acc] cloud sync:', err);
+  }
   await maybeRefreshSummary();
   pruneSessions();
 }

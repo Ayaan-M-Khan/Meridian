@@ -8,6 +8,7 @@
  */
 import { db, tx, getSettings, setRaw, addEvent } from './db.js';
 import { adapters } from './adapters/index.js';
+import { encrypt } from './crypto.js';
 import { HttpError, nowIso } from './util.js';
 import { cleanSchedule, nextRun } from './automations.js';
 
@@ -57,9 +58,11 @@ function insertRows(table, rows, skip = []) {
 
 /**
  * Replaces your tools, tasks, conversations, alerts and settings with a backup's. Your account and the Claude API key
- * stay as they are. Tools that need a key come back without one and say so.
+ * stay as they are. Tools that need a key come back without one and say so, except the connections in `keep`
+ * ({ adapter, name, secret, secret_hint, enabled, budget_usd }: the Cloud Runner connection cloud sync uses), which
+ * stay connected: the backup's own connection to that tool gets the key, or without one it's added back.
  */
-export function restoreBackup(b) {
+export function restoreBackup(b, { keep = [] } = {}) {
   if (!b || typeof b !== 'object' || b.format !== BACKUP_FORMAT) throw new HttpError(400, 'That file isn’t a Meridian backup.');
   if (b.version !== 1) throw new HttpError(400, 'This backup was made by a newer version of Meridian. Update the app first.');
   const integrations = arr(b.integrations, 'tools').filter((i) => i && Number.isInteger(i.id) && adapters[i.adapter]);
@@ -77,6 +80,17 @@ export function restoreBackup(b) {
       const status = needsKey ? 'error' : a.sync ? 'pending' : 'tracked';
       ins.run(i.id, i.adapter, String(i.name ?? a.name).slice(0, 80), Number.isFinite(i.budget_usd) ? i.budget_usd : null, i.enabled === 0 ? 0 : 1, status,
         needsKey ? 'Restored from a backup, which doesn’t include keys. Add the key again on this tool’s page.' : null, i.created_at ?? now);
+    }
+    for (const k of keep) {
+      if (!k?.secret || !adapters[k.adapter]) continue;
+      let id = integrations.find((i) => i.adapter === k.adapter)?.id;
+      if (!id) {
+        id = Number(db.prepare("INSERT INTO integrations(adapter, name, budget_usd, enabled, status, created_at) VALUES(?, ?, ?, ?, 'pending', ?)")
+          .run(k.adapter, String(k.name ?? adapters[k.adapter].name).slice(0, 80), Number.isFinite(k.budget_usd) ? k.budget_usd : null, k.enabled === 0 ? 0 : 1, now).lastInsertRowid);
+        counts.tools++;
+      }
+      // Keys are encrypted with their row's id bound in, so the key is encrypted again for the row it's in now.
+      db.prepare("UPDATE integrations SET secret_enc = ?, secret_hint = ?, status = 'pending', last_error = NULL WHERE id = ?").run(encrypt(k.secret, id), k.secret_hint ?? null, id);
     }
     const ids = new Set(integrations.map((i) => i.id));
     insertRows('usage_daily', arr(b.usage_daily, 'usage').filter((u) => ids.has(u.integration_id) && KEPT_USAGE_SOURCES.includes(u.source)));
