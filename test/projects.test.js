@@ -23,6 +23,7 @@ const { saveSessions } = await import('../server/sync.js');
 const { listProjects, resumeInfo, resumeSession, setConsoleOpenerForTests } = await import('../server/projects.js');
 const { adapters } = await import('../server/adapters/index.js');
 const { pruneUpdateAlerts } = await import('../server/updates.js');
+const { demoProjects, demoState } = await import('../server/demo.js');
 
 const ago = (min) => new Date(Date.now() - min * 60_000).toISOString();
 const write = (file, lines) => {
@@ -108,6 +109,16 @@ test('projects: sessions grouped by folder, with their apps, tokens and newest f
   assert.equal(goneP.items[0].resume, null);
   assert.match(goneP.items[0].resume_why, /no longer exists/);
   assert.equal(goneP.open_task_id, null);
+
+  // The demo's sample projects have the same shape, so the page draws them the same way.
+  const demo = demoProjects();
+  assert.equal(demo.demo, true);
+  for (const key of Object.keys(shopP)) assert.ok(key in demo.projects[0], `demo project is missing ${key}`);
+  for (const key of Object.keys(shopP.items[0])) assert.ok(key in demo.projects[0].items[0], `demo session is missing ${key}`);
+  for (const key of Object.keys(shopP.apps[0])) assert.ok(key in demo.projects[0].apps[0], `demo app is missing ${key}`);
+  const ids = new Set(demoState().tasks.map((t) => t.id));
+  for (const p of demo.projects) for (const i of p.items) assert.ok(ids.has(i.task_id), `${i.name} opens a demo task`);
+  assert.deepEqual(demo.projects.map((p) => p.name), ['billing-service', 'website', 'handbook'], 'the most recently active first');
 });
 
 test('resume: each app’s own command, run in the session’s folder', () => {

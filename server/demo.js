@@ -53,6 +53,61 @@ export function demoStats(now = new Date()) {
 }
 
 /** Sample data in the same shape as buildState(). Every payload carries demo: true and the UI labels it. */
+/**
+ * Sample projects for the demo, in the shape listProjects() returns (server/projects.js): the demo's sessions and its
+ * AI team task, grouped by the folder they worked in. Resume commands are examples; the demo can't resume anything.
+ */
+export function demoProjects(now = new Date()) {
+  const ago = (min) => new Date(now.getTime() - min * 60_000).toISOString();
+  const APP = {
+    cc: { id: 'claude-code', name: 'Claude Code', vendor: 'Anthropic' },
+    cx: { id: 'codex', name: 'Codex', vendor: 'OpenAI' },
+    gh: { id: 'copilot-cli', name: 'GitHub Copilot', vendor: 'GitHub' },
+    team: { id: 'team', name: 'AI team', vendor: 'Meridian' },
+  };
+  const item = (task_id, kind, app, name, status, from, to, tokens, model, resume) => ({
+    task_id, kind, app, name, status, started_at: ago(from), last_at: ago(to), tokens, model,
+    resume: resume ? { command: resume } : null, resume_why: null,
+  });
+  const project = (name, folder, list) => {
+    const items = [...list].sort((a, b) => b.last_at.localeCompare(a.last_at));
+    const apps = new Map();
+    for (const it of items) {
+      const a = apps.get(it.app.id) ?? { ...it.app, sessions: 0, last_at: null };
+      a.sessions++;
+      if (!a.last_at || it.last_at > a.last_at) a.last_at = it.last_at;
+      apps.set(it.app.id, a);
+    }
+    const tokens = items.map((i) => i.tokens).filter((t) => t != null);
+    return {
+      key: folder.toLowerCase(), name, folder, exists: true,
+      sessions: items.filter((i) => i.kind === 'session').length, tasks: items.filter((i) => i.kind === 'task').length,
+      tokens: tokens.length ? tokens.reduce((x, y) => x + y, 0) : null, running: items.some((i) => i.status === 'running'),
+      last_at: items[0].last_at, first_at: items.map((i) => i.started_at).sort()[0],
+      apps: [...apps.values()].sort((x, y) => y.sessions - x.sessions || y.last_at.localeCompare(x.last_at)),
+      items, more: 0, open_task_id: items[0].task_id,
+    };
+  };
+  return {
+    demo: true,
+    projects: [
+      project('billing-service', 'C:\\Users\\alex\\projects\\billing-service', [
+        item(10, 'session', APP.cc, 'Refactor billing module', 'running', 42, 1, 3_412_880, 'claude-opus-5-5', 'claude --resume 6f1d8e2a-4c7b-4f0e-9a51-2b8c7d3e9f10'),
+        item(11, 'session', APP.cx, 'Write migration for invoices table', 'completed', 70, 25, 812_400, 'gpt-5-codex', 'codex resume 0198c7f2-5d3e-7a41-b2c9-4e6f81a0d357'),
+        item(14, 'session', APP.cx, 'Fix the flaky checkout test', 'completed', 60 * 26, 60 * 25, 640_200, 'gpt-5-codex', 'codex resume 0198b2e4-91aa-7c03-8f5d-2a7b6c0e1f49'),
+      ]),
+      project('website', 'C:\\Users\\alex\\projects\\website', [
+        item(13, 'task', APP.team, 'Add a dark mode toggle to the website', 'completed', 96, 81, null, null, null),
+        item(15, 'session', APP.cc, 'Hero image and contact form', 'completed', 60 * 3 + 40, 60 * 3, 1_204_500, 'claude-sonnet-5-5', 'claude --resume 2b9e4c71-0d8f-4a36-b1e5-7c3a9f0d6e28'),
+      ]),
+      // Copilot CLI doesn't always record tokens: the project's total leaves them out rather than counting zero.
+      project('handbook', 'C:\\Users\\alex\\projects\\handbook', [
+        item(16, 'session', APP.gh, 'Update the onboarding guide', 'completed', 60 * 50, 60 * 49, null, null, 'copilot --resume=4d7a1e93-6b2c-4f85-a0d9-3e8c5b7f2a16'),
+      ]),
+    ],
+  };
+}
+
 export function demoState(now = new Date()) {
   const ago = (min) => new Date(now.getTime() - min * 60_000).toISOString();
   const ahead = (min) => new Date(now.getTime() + min * 60_000).toISOString();
@@ -197,6 +252,9 @@ export function demoState(now = new Date()) {
     }),
     T(10, 7, 'Refactor billing module', 'running', { kind: 'session', description: 'in billing-service · claude-opus-5-5 · 3,412,880 tokens', started_at: ago(42), updated_at: ago(1) }),
     T(11, 8, 'Write migration for invoices table', 'completed', { kind: 'session', description: 'in billing-service · gpt-5-codex · 812,400 tokens', started_at: ago(70), finished_at: ago(25), updated_at: ago(25) }),
+    T(14, 8, 'Fix the flaky checkout test', 'completed', { kind: 'session', description: 'in billing-service · gpt-5-codex · 640,200 tokens', started_at: ago(60 * 26), finished_at: ago(60 * 25), updated_at: ago(60 * 25) }),
+    T(15, 7, 'Hero image and contact form', 'completed', { kind: 'session', description: 'in website · claude-sonnet-5-5 · 1,204,500 tokens', started_at: ago(60 * 3 + 40), finished_at: ago(60 * 3), updated_at: ago(60 * 3) }),
+    T(16, 5, 'Update the onboarding guide', 'completed', { kind: 'session', description: 'in handbook', started_at: ago(60 * 50), finished_at: ago(60 * 49), updated_at: ago(60 * 49) }),
     T(1, 3, 'Weekly competitor digest', 'running', { description: 'Collect pricing pages from 14 competitors and summarize changes since last week.', progress: 64, step: 'Comparing pricing pages', started_at: ago(18), eta: ahead(9), eta_at: ahead(9), eta_source: 'reported', updated_at: ago(1) }),
     T(2, 1, 'Summarize support tickets', 'running', { description: 'Group yesterday’s 212 tickets by theme and draft a summary for the support lead.', progress: 30, started_at: ago(6), eta_at: ahead(14), eta_source: 'progress', updated_at: ago(2) }),
     T(3, 2, 'Classify inbound leads', 'running', { description: 'Score new sign-ups by company size and intent.', progress: 45, started_at: ago(50), stalled: true, typical_ms: 30 * 60_000, longer_than_usual: true, updated_at: ago(24) }),

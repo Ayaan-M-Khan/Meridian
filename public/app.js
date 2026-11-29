@@ -1490,8 +1490,8 @@ const VIEWS = {
   projects() {
     const d = S.data;
     const head = `<div class="page-head"><div><h2>Projects</h2><p>The folders your AI apps worked in recently, from the sessions listed on Tasks and the tasks Meridian ran in a folder. Resume a session to pick it up where it left off.</p></div></div>`;
-    if (d.demo) return `${head}<section class="card">${emptyBlock('Projects come from your own sessions', 'Exit the demo to see the folders your AI apps worked in.')}</section>`;
-    if (!S.projects) return `${head}<section class="card"><div class="empty">Loading…</div></section>`;
+    // Loaded for the current mode: the demo has sample projects, so it never shows your real folders.
+    if (!S.projects || S.projects.demo !== Boolean(d.demo)) return `${head}<section class="card"><div class="empty">Loading…</div></section>`;
     return `${head}<div class="task-tools"><input class="input task-search" id="project-search" type="search" placeholder="Search projects and sessions" value="${esc(S.projectQuery ?? '')}" aria-label="Search projects and sessions" autocomplete="off"></div>
       <div id="project-list">${projectListHtml()}</div>`;
   },
@@ -1878,7 +1878,7 @@ function projectCard(p, searching) {
     ${open ? `<div class="proj-body">
       <div class="rows">${p.items.map(projectItem).join('')}</div>
       ${p.more ? `<p class="faint small">${plural(p.more, 'older session')} not shown.</p>` : ''}
-      ${p.open_task_id && S.data.desktop_app ? `<div class="form-actions"><button class="btn small" data-action="open-task-folder" data-id="${p.open_task_id}">${ICON.folder}Open folder</button></div>` : ''}
+      ${p.open_task_id && S.data.desktop_app && !S.data.demo ? `<div class="form-actions"><button class="btn small" data-action="open-task-folder" data-id="${p.open_task_id}">${ICON.folder}Open folder</button></div>` : ''}
     </div>` : ''}
   </section>`;
 }
@@ -1890,7 +1890,8 @@ function projectItem(i) {
     ${logo({ adapter: i.app.id, vendor: i.app.vendor, name: i.app.name }, 'xs')}
     <div class="row-main"><button class="link proj-item-title" data-action="open-task" data-id="${i.task_id}">${esc(i.name)}</button>
       <div class="row-sub">${esc(sub)}${i.resume_why ? ` · <span class="faint" title="${esc(i.resume_why)}">can’t be resumed</span>` : ''}</div></div>
-    <div class="row-end">${pill(st.pill, st.label)}${i.resume ? `<button class="btn small" data-action="resume-session" data-id="${i.task_id}" title="Runs ${esc(i.resume.command)} in the project’s folder">${ICON.play}Resume</button>` : ''}</div>
+    <div class="row-end">${pill(st.pill, st.label)}${!i.resume ? '' : S.data.demo ? `<button class="btn small" disabled title="Demo data is read-only. With your own sessions this runs ${esc(i.resume.command)} in the project’s folder.">${ICON.play}Resume</button>`
+      : `<button class="btn small" data-action="resume-session" data-id="${i.task_id}" title="Runs ${esc(i.resume.command)} in the project’s folder">${ICON.play}Resume</button>`}</div>
   </div>`;
 }
 
@@ -2694,11 +2695,12 @@ const AFTER = {
     loadCloudSync();
   },
   projects() {
-    if (S.data?.demo || S.projectsLoading || (S.projects && Date.now() - S.projectsAt < 30_000)) return;
+    const demo = Boolean(S.data?.demo);
+    if (S.projectsLoading || (S.projects && S.projects.demo === demo && Date.now() - S.projectsAt < 30_000)) return;
     S.projectsLoading = true;
-    api('/api/projects')
+    api(demo ? '/api/demo/projects' : '/api/projects')
       .then((r) => {
-        S.projects = r;
+        S.projects = { ...r, demo };
         S.projectsAt = Date.now();
         // Typing in the search box isn't interrupted; the list catches up on the next refresh.
         if (S.page === 'projects' && document.activeElement?.id !== 'project-search') renderPage();

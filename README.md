@@ -241,6 +241,10 @@ Each one runs as an assistant task or an AI team task (either optionally in a pr
 - **Search** finds projects by name or folder, and sessions by what you first typed in them, their app or model.
 - **Resume** opens a session again in its own app, in a new window in its folder, continuing that conversation. It runs each app's own command: `claude --resume <id>`, `codex resume <id>`, `gemini --resume <id>` or `copilot --resume=<id>`. A session's panel on Tasks has the same button and shows the command. Resume isn't offered when the app didn't record the session's ID or folder, or the folder no longer exists, and the row says why.
 
+<p align="center"><img src="docs/screenshots/projects.png" width="720" alt="Projects: three project folders, newest first. billing-service is open and active now, with its Claude Code and Codex sessions, their tokens and models, and a Resume button on each"></p>
+
+In the demo, Projects shows sample folders and sessions; Resume and Open folder are off there.
+
 ## The map
 
 **Map** in the icon bar on the left shows your setup as a map you can explore:

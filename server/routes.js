@@ -4,7 +4,7 @@ import { encrypt, secretHint, sha256, randomToken } from './crypto.js';
 import { syncIntegration } from './sync.js';
 import { clearUnusable } from './blocked.js';
 import { buildState, publicSettings } from './state.js';
-import { demoState, demoStats } from './demo.js';
+import { demoProjects, demoState, demoStats } from './demo.js';
 import { refreshSummary, SUMMARY_KEY_AAD } from './summary.js';
 import { evaluateAlerts } from './alerts.js';
 import { parseUsage, upsertUsage } from './ingest.js';
@@ -110,6 +110,7 @@ export function apiRoutes(app) {
   app.get('/api/demo', (req, res) => res.json(demoState()));
   app.get('/api/stats', (req, res) => res.json(buildStats()));
   app.get('/api/demo/stats', (req, res) => res.json(demoStats()));
+  app.get('/api/demo/projects', (req, res) => res.json(demoProjects()));
   app.get('/api/catalog', (req, res) => res.json(catalog()));
   app.get('/api/engines', (req, res) => res.json(listEngines()));
 
