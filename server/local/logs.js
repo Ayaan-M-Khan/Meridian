@@ -166,6 +166,7 @@ export function readClaudeCode({ since, workspace, ownRuns = [] } = {}) {
         id: s.id,
         name: s.title ?? s.prompt ?? 'Claude Code session',
         where: s.cwd ? path.basename(s.cwd) : null,
+        cwd: s.cwd ?? null,
         started_at: isoOf(s.first),
         last_at: isoOf(s.last) ?? new Date(f.mtimeMs).toISOString(),
         tokens,
@@ -266,6 +267,7 @@ export function readCodex({ since, workspace, ownRuns = [] } = {}) {
         id,
         name: s.prompt ?? 'Codex session',
         where: s.cwd ? path.basename(s.cwd) : null,
+        cwd: s.cwd ?? null,
         started_at: isoOf(s.first),
         last_at: isoOf(s.last) ?? new Date(f.mtimeMs).toISOString(),
         tokens,
@@ -341,6 +343,7 @@ export function readCopilot({ since, workspace, ownRuns = [] } = {}) {
         id: s.id,
         name: s.prompt ?? 'GitHub Copilot session',
         where: s.cwd ? path.basename(s.cwd) : null,
+        cwd: s.cwd ?? null,
         started_at: isoOf(s.first),
         last_at: isoOf(s.last) ?? new Date(f.mtimeMs).toISOString(),
         tokens: tokens || null,
@@ -353,6 +356,25 @@ export function readCopilot({ since, workspace, ownRuns = [] } = {}) {
 
 // ── Gemini CLI: <home>/.gemini/tmp/<project>/chats/session-*.jsonl ────────
 export const geminiHome = () => (process.env.GEMINI_CLI_HOME ? path.join(process.env.GEMINI_CLI_HOME, '.gemini') : path.join(os.homedir(), '.gemini'));
+
+/**
+ * The folder a Gemini CLI project is for. Gemini keeps each project's chats in tmp/<project>/chats and writes the
+ * project's own path to tmp/<project>/.project_root; older versions don't, and then the folder isn't known.
+ */
+const geminiRoots = new Map(); // project dir -> path or null
+function geminiProjectRoot(file) {
+  const dir = path.dirname(path.dirname(file.path));
+  if (geminiRoots.has(dir)) return geminiRoots.get(dir);
+  let root = null;
+  try {
+    const text = fs.readFileSync(path.join(dir, '.project_root'), 'utf8').trim();
+    if (text && text.length < 1000 && path.isAbsolute(text)) root = text;
+  } catch {
+    root = null;
+  }
+  geminiRoots.set(dir, root);
+  return root;
+}
 
 function parseGemini(text, file) {
   let meta = {};
@@ -423,11 +445,15 @@ export function readGemini({ since, workspace, ownRuns = [] } = {}) {
       if (u.day >= sinceDay) addRow(rows, u.day, u.model, u);
     }
     const s = p.session;
-    if (!sessions.has(s.id) && (!ownHash || s.projectHash !== ownHash) && !ownFolderRun(ownRuns, (folder) => s.projectHash === projectHash(folder), s.first)) {
+    const root = geminiProjectRoot(f);
+    const own = (!ownHash || s.projectHash !== ownHash) && !under(root, workspace) && !appRun(root)
+      && !ownFolderRun(ownRuns, (folder) => s.projectHash === projectHash(folder) || sameFolder(root)(folder), s.first);
+    if (!sessions.has(s.id) && own) {
       sessions.set(s.id, {
         id: s.id,
         name: s.title ?? s.prompt ?? 'Gemini CLI session',
-        where: null,
+        where: root ? path.basename(root) : null,
+        cwd: root,
         started_at: isoOf(s.first),
         last_at: isoOf(s.last) ?? new Date(f.mtimeMs).toISOString(),
         tokens,

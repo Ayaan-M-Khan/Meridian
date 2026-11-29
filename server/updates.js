@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { getRaw, setRaw, notify } from './db.js';
+import { db, getRaw, setRaw, notify } from './db.js';
 import { resolveCli, runCli } from './local/cli.js';
 import { APP_VERSION } from './version.js';
 import { HttpError, nowIso } from './util.js';
@@ -72,6 +72,22 @@ async function latestRelease(fetchImpl, gh) {
 let checking = null;
 let installing = false;
 
+/**
+ * Only the newest "new version" alert is kept: one for a version you already have, or older than the newest
+ * release, is removed. So installing an update clears its alert, and several releases leave one alert, not many.
+ */
+export function pruneUpdateAlerts(current = APP_VERSION, latest = getRaw('update_check')?.latest ?? null) {
+  const rows = db.prepare("SELECT id, dedupe_key FROM notifications WHERE kind = 'update'").all();
+  const del = db.prepare('DELETE FROM notifications WHERE id = ?');
+  let removed = 0;
+  for (const r of rows) {
+    const v = /^update:(.+)$/.exec(r.dedupe_key ?? '')?.[1] ?? null;
+    const stale = !v || (current && compareVersions(v, current) <= 0) || (latest && compareVersions(v, latest) < 0);
+    if (stale) removed += del.run(r.id).changes;
+  }
+  return removed;
+}
+
 /** Reads the latest release and remembers it. Raises an alert once per new version. */
 export function checkForUpdate({ force = false, fetchImpl = fetch, gh = runGh, current = APP_VERSION } = {}) {
   const last = getRaw('update_check');
@@ -99,6 +115,7 @@ export function checkForUpdate({ force = false, fetchImpl = fetch, gh = runGh, c
       out = { ...(last ?? {}), checked_at: nowIso(), error: err.name === 'TimeoutError' ? 'GitHub didn’t answer in time.' : err.message };
     }
     setRaw('update_check', out);
+    if (!out.error) pruneUpdateAlerts(current, out.latest);
     if (!out.error && out.latest && current && compareVersions(out.latest, current) > 0) {
       notify({ kind: 'update', severity: 'info', title: `Meridian ${out.latest} is available`, body: `You have ${current}. Open Settings to see what’s new and install it.`, dedupe: `update:${out.latest}` });
     }
@@ -109,8 +126,19 @@ export function checkForUpdate({ force = false, fetchImpl = fetch, gh = runGh, c
   return checking;
 }
 
+let prunedFor = null;
+
 /** Runs the automatic check in the desktop app, unless it's switched off. Never throws. */
 export function maybeCheckForUpdate(settings) {
+  // Once per start: alerts for the version now installed (or older) go, even with the check switched off.
+  if (prunedFor !== APP_VERSION) {
+    prunedFor = APP_VERSION;
+    try {
+      pruneUpdateAlerts();
+    } catch (err) {
+      console.error('[acc] update alerts:', err.message);
+    }
+  }
   if (!globalThis.accDesktop || settings?.desktop?.check_updates === false) return;
   checkForUpdate().catch((err) => console.error('[acc] update check:', err.message));
 }

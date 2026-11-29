@@ -131,6 +131,8 @@ export const claudeCode = local({
     candidates: [IS_WIN ? '~\\.local\\bin\\claude.exe' : '~/.local/bin/claude', ...npmBin('claude'), '~/.claude/local/claude'],
     install: { command: 'npm', args: ['install', '-g', '@anthropic-ai/claude-code'], text: 'npm install -g @anthropic-ai/claude-code', url: 'https://docs.claude.com/en/docs/claude-code/setup' },
     login: { args: ['auth', 'login'], text: 'claude auth login', help: 'A browser window opens. Sign in with your Claude account and approve access.' },
+    // "Resume a conversation by session ID" (claude --help). Sessions are kept per folder, so it runs in the session's.
+    resume: (id) => ['--resume', id],
   },
   async statusCheck(cli) {
     const r = await runCli(cli, ['auth', 'status', '--json'], { timeoutMs: 20_000 });
@@ -231,6 +233,8 @@ export const codex = local({
     candidates: npmBin('codex'),
     install: { command: 'npm', args: ['install', '-g', '@openai/codex'], text: 'npm install -g @openai/codex', url: 'https://developers.openai.com/codex/cli' },
     login: { args: ['login'], text: 'codex login', help: 'A browser window opens. Sign in with your ChatGPT account.' },
+    // "codex resume [SESSION_ID]: Session id (UUID) or session name" (codex resume --help).
+    resume: (id) => ['resume', id],
   },
   async statusCheck(cli) {
     const r = await runCli(cli, ['login', 'status'], { timeoutMs: 20_000 });
@@ -346,6 +350,8 @@ export const geminiCli = local({
     candidates: npmBin('gemini'),
     install: { command: 'npm', args: ['install', '-g', '@google/gemini-cli'], text: 'npm install -g @google/gemini-cli', url: 'https://github.com/google-gemini/gemini-cli' },
     login: { args: [], text: 'gemini', help: 'Gemini CLI opens in a console window. Choose “Sign in with Google”, finish in the browser, then type /quit.' },
+    // --resume takes "latest", a list number or a full session UUID, looked up in the current folder's project.
+    resume: (id) => ['--resume', id],
   },
   async statusCheck() {
     const s = geminiSignIn();
@@ -564,6 +570,8 @@ export const copilotCli = local({
     skip: (p) => /[\\/]copilot-shim[\\/]/i.test(p),
     install: { command: 'npm', args: ['install', '-g', '@github/copilot'], text: 'npm install -g @github/copilot', url: 'https://docs.github.com/en/copilot/how-tos/copilot-cli' },
     login: { args: ['login'], text: 'copilot login', help: 'A browser window opens. Sign in with your GitHub account and approve GitHub Copilot CLI.' },
+    // "copilot --resume=<session-id>: Resume a specific session by ID" (copilot --help).
+    resume: (id) => [`--resume=${id}`],
   },
   async statusCheck() {
     const s = await copilotSignIn();

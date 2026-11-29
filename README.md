@@ -52,7 +52,7 @@ The desktop app keeps its data in `%APPDATA%\Meridian\data`. It syncs, raises al
 - **Closing the window** quits the app, unless tasks are running: then it asks whether to keep them going in the background. **Settings → Desktop app** can keep it running in the system tray every time, and start it in the tray when you sign in to Windows.
 - **Windows notifications** show new alerts while the app isn't in front, including "AI team finished" and "Task failed" for tasks you started. Click one to open it.
 - **Backups:** **Settings → Backup** saves your tools, tasks and results, conversations, alerts and settings to a JSON file, and restores from one. Backups never include your password, API keys or ingest tokens, so the file is safe to keep; you add keys again after restoring. The code is on GitHub; your data stays on your computer and in the backups you save.
-- **Updates:** the app checks this project's GitHub releases every few hours and lets you know when there's a new version. **Settings → Updates** shows what's new and installs it: the app downloads the installer, checks it against the release (size and GitHub's SHA-256 checksum), closes, updates in place and opens again, with your data kept. It won't install while tasks are running. Public releases are read directly; while the repository is private, the check and download use your GitHub CLI sign-in (`gh auth login`), and the app never handles the token. Turn the automatic check off under **Settings → Desktop app**.
+- **Updates:** the app checks this project's GitHub releases every few hours and lets you know when there's a new version. Only the newest version's alert is kept, and it clears itself once that version is installed. **Settings → Updates** shows what's new and installs it: the app downloads the installer, checks it against the release (size and GitHub's SHA-256 checksum), closes, updates in place and opens again, with your data kept. It won't install while tasks are running. Public releases are read directly; while the repository is private, the check and download use your GitHub CLI sign-in (`gh auth login`), and the app never handles the token. Turn the automatic check off under **Settings → Desktop app**.
 - **Shortcuts stay on the installed app:** Electron writes a Start menu shortcut named after the program, pointing at whichever copy of `Meridian.exe` first asks whether it can show Windows notifications. So on Windows only the installed copy shows notifications (or asks); test and development copies don't, and never take over Meridian's shortcut. If a shortcut still points at another copy, that copy hands off to the installed Meridian when opened and closes, and the installed Meridian points its Start menu, desktop and taskbar shortcuts back at itself (`electron/identity.js`). Copies started with their own folders (`--user-data-dir`, `ACC_DATA_DIR`) are left alone.
 - **Exports:** **Usage & Costs** downloads the last 30 days as CSV. A task's result and a whole conversation each save as a Markdown file.
 - **The layout** works like a code editor:
@@ -66,7 +66,7 @@ The desktop app keeps its data in `%APPDATA%\Meridian\data`. It syncs, raises al
   - **Ctrl+Shift+P** opens it straight on commands.
   - **Ctrl+L** opens the chat as a side panel next to whatever page you're on.
   - **/** jumps to the overview's command bar.
-  - The Tasks page has a search box.
+  - The Tasks and Projects pages have a search box.
 
 Build the installer:
 
@@ -76,6 +76,15 @@ npm run dist
 ```
 
 The installer is written to `dist/`. Use `npm run app` to open the desktop app without packaging it, and `npm run icons` to regenerate the icons from `assets/icon.svg`.
+
+## Projects
+
+**Projects** in the icon bar shows the folders your AI apps worked in recently, newest first:
+
+- **Where they come from:** the sessions listed on Tasks, which Claude Code, Codex, Gemini CLI and GitHub Copilot CLI record on this computer (this month's, and always at least the last 8 days, up to 60 per app; each session's folder is in its app's own logs, and Gemini CLI writes its project's folder to a `.project_root` file), and the tasks Meridian ran in a folder. Sessions whose app didn't record a folder are grouped last.
+- **For each project:** which apps worked there and how many sessions each, the tokens they recorded (left out, not counted as zero, where an app doesn't record them), when it was last active, and whether a session is active now. Open one to see its sessions, or **Open folder** in File Explorer.
+- **Search** finds projects by name or folder, and sessions by what you first typed in them, their app or model.
+- **Resume** opens a session again in its own app, in a new window in its folder, continuing that conversation. It runs each app's own command: `claude --resume <id>`, `codex resume <id>`, `gemini --resume <id>` or `copilot --resume=<id>`. A session's panel on Tasks has the same button and shows the command. Resume isn't offered when the app didn't record the session's ID or folder, or the folder no longer exists, and the row says why.
 
 ## The map
 
@@ -326,6 +335,7 @@ Automations and background tasks run while Meridian is open. For work that shoul
 
 - **What's in a copy:** what a backup file holds: tools, tasks and their results, conversations, alerts, automations and settings. Never your password, API keys or ingest tokens.
 - **Encrypted here:** each copy is compressed and encrypted on this computer with AES-256-GCM, using a key made from your passphrase with scrypt. The passphrase never leaves this computer and isn't stored; Meridian keeps the key made from it, encrypted like your API keys. The runner stores data it can't read, in your own Google Cloud project, and keeps the newest five copies.
+- **While Meridian is closed:** nothing runs once its window closes, so backups wait. With cloud sync on, the card offers **Keep running in the tray** (and starting at sign-in), so copies keep going up.
 - **Turning it on:** connect the Cloud Runner first (signing in is enough, see above), then choose a passphrase (at least 10 characters). It uses the connection's access key, so there's nothing else to paste. The first copy goes up straight away; after that Meridian checks once an hour and uploads a new copy only when something changed. **Back up now** uploads one at any time.
 - **On another computer:** install Meridian and create its account; the welcome screen links to **Bring it here from your Cloud Runner**. In **Settings → Cloud sync**, enter your runner's address, choose **Sign in with Google** and click **Allow** in the browser. Meridian connects and lists the copies; pick one, and enter its passphrase and your Meridian password. The restore keeps that computer's Cloud Runner connection, and turns on cloud sync with the same passphrase unless you untick it.
 - **Forgot the passphrase?** It can't be recovered, and nobody can open the copies without it. Turn cloud sync off and on again with a new passphrase; new copies use it.
@@ -426,6 +436,7 @@ Add a module in `server/adapters/` and list it in `server/adapters/index.js`. Th
 - `server/summary.js`: the daily summary. With a Claude API key in Settings it is written by Claude Opus 5.5 (refusal fallback enabled). Without one, it is built from your data by fixed rules.
 - `server/adapters/local.js`: Claude Code, Codex and Gemini CLI: sign-in checks, log reading, and how to run a prompt through each one.
 - `server/adapters/cloud-runner.js`: the Cloud Runner connection: reads your AI Studio runner's feed (jobs and daily tokens) with the access key you created there.
+- `server/projects.js`: Projects: sessions and folder tasks grouped by folder, and Resume, which opens a session in its own app and folder with that app's resume command.
 - `server/cloud-link.js`: connecting the Cloud Runner by signing in: opens the runner's /connect page, takes the browser back on this app's own address, and swaps the one-time code for an access key with PKCE.
 - `server/cloud-sync.js`: cloud sync: encrypts a backup with a key made from your passphrase (scrypt, AES-256-GCM), uploads it to the runner's backup storage next to its feed once an hour when something changed, and lists and restores copies.
 - `server/local/cli.js`: finds and runs those apps without a shell (npm's `.cmd` launchers are unwrapped), and opens sign-in and install windows.

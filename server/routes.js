@@ -20,6 +20,7 @@ import { ROLES, lineupView, startTeamTask, teamRunningCount } from './team.js';
 import { makeBackup, restoreBackup } from './backup.js';
 import { backUpNow, cloudSyncView, deleteCloudBackups, disableCloudSync, enableCloudSync, keepThroughRestore, listCloudBackups, restoreFromCloud } from './cloud-sync.js';
 import { cancelRunnerLink, pollRunnerLink, startRunnerLink } from './cloud-link.js';
+import { listProjects, resumeSession } from './projects.js';
 import { CATEGORIES, classify, routeTask } from './router.js';
 import { buildStats } from './stats.js';
 import { createAutomation, deleteAutomation, listAutomations, resumeAutomations, runAutomation, updateAutomation } from './automations.js';
@@ -438,6 +439,11 @@ export function apiRoutes(app) {
     res.json({ id: t.id, description: t.description, result: t.result, detail, progress, changes: taskChanges(t.id) });
   });
   app.delete('/api/tasks/:id', (req, res) => res.json(deleteTask(req.params.id)));
+
+  // ── Projects and resuming sessions (projects.js) ──
+  app.get('/api/projects', (req, res) => res.json(listProjects()));
+  /** Opens a session again in its own app and folder, continuing it. */
+  app.post('/api/sessions/:id/resume', (req, res) => res.json(resumeSession(req.params.id)));
   /** Puts back what a task changed in its folder: all of it, or the files listed (changes.js). */
   app.post('/api/tasks/:id/put-back', (req, res) => res.json(putBack(req.params.id, { paths: req.body?.paths ?? null })));
   /** The desktop app opens the folder a task worked in, in File Explorer. */

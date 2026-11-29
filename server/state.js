@@ -6,6 +6,7 @@ import { ROLES, lineupView, recentFolders, teamView } from './team.js';
 import { CATEGORIES } from './router.js';
 import { listAutomations } from './automations.js';
 import { updateView } from './updates.js';
+import { resumeInfo } from './projects.js';
 import { lastNDays, nowIso, rowTokens, startOfUtcMonth, sumField, sumNullable, utcDay } from './util.js';
 
 const ACTIVE_WINDOW_MS = 15 * 60_000;
@@ -38,6 +39,8 @@ export function taskViewOf(t, history, durations, adapterOf, now = new Date()) {
   const session = t.kind === 'session';
   const team = t.kind === 'team' ? teamView(t) : null;
   const detail = builtin && t.detail ? parseMeta(t.detail) : null;
+  const sessionDetail = session && t.detail ? parseMeta(t.detail) : null;
+  const resume = session ? resumeInfo(t, adapterOf.get(t.integration_id)) : null;
   const prev = detail?.previous ?? null;
   // An interactive CLI session has no set end, so it never gets a finish estimate.
   const est = session
@@ -66,7 +69,10 @@ export function taskViewOf(t, history, durations, adapterOf, now = new Date()) {
     runner_label: !builtin ? null : t.runner === 'team' ? (team?.mode === 'compare' ? 'Ask all' : 'AI team') : adapters[t.runner]?.engine?.label ?? 'Claude API',
     team,
     follows: prev?.task_id ? { id: prev.task_id, name: prev.name } : null,
-    folder: team?.folder ?? detail?.folder ?? null,
+    folder: team?.folder ?? detail?.folder ?? sessionDetail?.folder ?? null,
+    // Sessions: whether Resume can be offered (its app, ID and folder are known; the folder is checked on click).
+    resume: resume?.ok ? { command: resume.command } : null,
+    resume_why: resume && !resume.ok ? resume.reason : null,
     access: detail?.access ?? null,
     handoff: detail?.handoff ?? null,
     route_why: detail?.why ?? null,

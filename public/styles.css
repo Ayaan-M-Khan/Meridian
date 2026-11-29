@@ -597,6 +597,32 @@ td.na { color: var(--text-3); }
 #cloud-sync .callout + .cloud-form, #cloud-sync .callout + .form-actions { margin-top: 10px; }
 .welcome-restore { margin: 0; color: var(--text-2); }
 .welcome-restore button.link { font-size: inherit; }
+.keep-running { margin-top: 10px; }
+.keep-running .form-actions { margin-top: 8px; }
+.resume-cmd { font-size: 11.5px; color: var(--text-3); overflow-wrap: anywhere; }
+/* Projects */
+.proj { padding: 0; overflow: hidden; }
+.proj + .proj { margin-top: 10px; }
+.proj-head { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 16px; background: none; border: 0; color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.proj-head:hover { background: var(--surface-2); }
+.proj-ico { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: var(--surface-2); color: var(--text-2); flex-shrink: 0; }
+.proj-ico svg { width: 16px; height: 16px; }
+.proj-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.proj-name { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+.proj-path { font-size: 11.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proj-facts { font-size: 12px; color: var(--text-2); }
+.proj-apps { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; flex-shrink: 0; }
+.proj-app { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--text-2); }
+.proj-chev { color: var(--text-3); transition: transform 0.15s ease; flex-shrink: 0; }
+.proj-chev svg { width: 14px; height: 14px; }
+.proj.open .proj-chev { transform: rotate(90deg); }
+.proj-body { padding: 4px 16px 14px; border-top: 1px solid var(--border-sub); }
+.proj-body .rows { margin-top: 6px; }
+.proj-item { align-items: center; }
+.proj-item .logo { flex-shrink: 0; }
+.proj-item-title { font-weight: 600; font-size: 13px; color: var(--text); text-align: left; overflow-wrap: anywhere; }
+.proj-item-title:hover { color: var(--accent-ink); }
+@media (max-width: 640px) { .proj-apps { display: none; } .proj-item .row-end { flex-direction: column; align-items: flex-end; gap: 6px; } }
 label.btn { position: relative; }
 label.btn.disabled { opacity: 0.5; pointer-events: none; }
 

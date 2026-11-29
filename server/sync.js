@@ -48,28 +48,37 @@ export function syncIntegration(id) {
 /** Installed and signed in: ok. Installed only: signin. Not found: missing. */
 export const localStatusOf = (st) => (!st?.installed ? 'missing' : !st.signed_in ? 'signin' : 'ok');
 
-/** Sessions read from a CLI's logs become tasks of kind 'session'. They are not announced in the feed. */
-function saveSessions(integrationId, sessions, now = Date.now(), { titles = true, label = 'AI app' } = {}) {
+/**
+ * Sessions read from a CLI's logs become tasks of kind 'session'. They are not announced in the feed. Their detail
+ * holds the folder, the app's own session ID, the model and the tokens, for Projects and Resume (projects.js).
+ */
+export function saveSessions(integrationId, sessions, now = Date.now(), { titles = true, label = 'AI app' } = {}) {
   const cutoff = now - 30 * 86_400_000;
   const keep = sessions
     .filter((s) => s.last_at && Date.parse(s.last_at) >= cutoff)
     .sort((a, b) => b.last_at.localeCompare(a.last_at))
     .slice(0, MAX_SESSIONS);
   const up = db.prepare(
-    `INSERT INTO tasks(integration_id, external_id, name, description, status, progress, started_at, finished_at, kind, created_at, updated_at)
-     VALUES(?, ?, ?, ?, ?, NULL, ?, ?, 'session', ?, ?)
+    `INSERT INTO tasks(integration_id, external_id, name, description, status, progress, started_at, finished_at, kind, detail, created_at, updated_at)
+     VALUES(?, ?, ?, ?, ?, NULL, ?, ?, 'session', ?, ?, ?)
      ON CONFLICT(integration_id, external_id) DO UPDATE SET
        name = excluded.name, description = excluded.description, status = excluded.status, started_at = excluded.started_at,
-       finished_at = excluded.finished_at, kind = 'session', updated_at = excluded.updated_at`,
+       finished_at = excluded.finished_at, kind = 'session', detail = excluded.detail, updated_at = excluded.updated_at`,
   );
   const ids = [];
   for (const s of keep) {
     const running = now - Date.parse(s.last_at) < SESSION_ACTIVE_MS;
-    const detail = [s.where && `in ${s.where}`, s.model, s.tokens ? `${s.tokens.toLocaleString('en-US')} tokens` : null].filter(Boolean).join(' · ');
+    const line = [s.where && `in ${s.where}`, s.model, s.tokens ? `${s.tokens.toLocaleString('en-US')} tokens` : null].filter(Boolean).join(' · ');
+    const detail = JSON.stringify({
+      folder: typeof s.cwd === 'string' && s.cwd ? s.cwd : null,
+      session_id: String(s.id).slice(0, 200),
+      model: typeof s.model === 'string' ? s.model.slice(0, 120) : null,
+      tokens: Number.isFinite(s.tokens) ? s.tokens : null, // null: the app didn't report tokens, not zero
+    });
     const ext = `session:${s.id}`;
     ids.push(ext);
     // With session names off, a session is listed without what you first typed in it.
-    up.run(integrationId, ext, titles ? String(s.name).slice(0, 200) : `${label} session`, detail || null, running ? 'running' : 'completed', s.started_at, running ? null : s.last_at, s.started_at ?? s.last_at, s.last_at);
+    up.run(integrationId, ext, titles ? String(s.name).slice(0, 200) : `${label} session`, line || null, running ? 'running' : 'completed', s.started_at, running ? null : s.last_at, detail, s.started_at ?? s.last_at, s.last_at);
   }
   const stale = db.prepare("SELECT id, external_id FROM tasks WHERE integration_id = ? AND kind = 'session'").all(integrationId).filter((t) => !ids.includes(t.external_id));
   const del = db.prepare('DELETE FROM tasks WHERE id = ?');

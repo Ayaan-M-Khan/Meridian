@@ -76,6 +76,7 @@ const PAGES = {
   map: { title: 'Map', icon: 'map', short: 'Map' },
   assistant: { title: 'Assistant', icon: 'chat', short: 'Assistant' },
   tasks: { title: 'Tasks', icon: 'tasks', short: 'Tasks' },
+  projects: { title: 'Projects', icon: 'folder', short: 'Projects' },
   automations: { title: 'Automations', icon: 'repeat', short: 'Auto' },
   usage: { title: 'Usage & Costs', icon: 'chart', short: 'Usage' },
   stats: { title: 'Statistics', icon: 'pulse', short: 'Stats' },
@@ -379,7 +380,7 @@ function renderShell() {
   <div class="wb">
     <nav class="wb-activity" aria-label="Main">
       <a class="wb-logo" href="#dashboard" title="Meridian" aria-label="Meridian overview">${ICON.brand}</a>
-      ${['dashboard', 'map', 'assistant', 'tasks', 'automations', 'usage', 'stats', 'notifications'].map(act).join('')}
+      ${['dashboard', 'map', 'assistant', 'tasks', 'projects', 'automations', 'usage', 'stats', 'notifications'].map(act).join('')}
       <div class="wb-grow"></div>
       ${['tools', 'security', 'privacy', 'settings'].map(act).join('')}
     </nav>
@@ -1486,6 +1487,15 @@ const VIEWS = {
       <section class="card" id="task-list">${taskListHtml(groups, labels)}</section>`;
   },
 
+  projects() {
+    const d = S.data;
+    const head = `<div class="page-head"><div><h2>Projects</h2><p>The folders your AI apps worked in recently, from the sessions listed on Tasks and the tasks Meridian ran in a folder. Resume a session to pick it up where it left off.</p></div></div>`;
+    if (d.demo) return `${head}<section class="card">${emptyBlock('Projects come from your own sessions', 'Exit the demo to see the folders your AI apps worked in.')}</section>`;
+    if (!S.projects) return `${head}<section class="card"><div class="empty">Loading…</div></section>`;
+    return `${head}<div class="task-tools"><input class="input task-search" id="project-search" type="search" placeholder="Search projects and sessions" value="${esc(S.projectQuery ?? '')}" aria-label="Search projects and sessions" autocomplete="off"></div>
+      <div id="project-list">${projectListHtml()}</div>`;
+  },
+
   automations() {
     const d = S.data;
     const list = d.automations ?? [];
@@ -1835,6 +1845,55 @@ function taskGroups(d) {
   return { groups, labels };
 }
 
+// ── Projects (server/projects.js): folders your AI apps worked in, and resuming their sessions ──
+function projectListHtml() {
+  const all = S.projects?.projects ?? [];
+  if (!all.length) return `<section class="card">${emptyBlock('No projects yet', 'When Claude Code, Codex, Gemini CLI or GitHub Copilot work in a folder on this computer, it shows up here with its sessions.')}</section>`;
+  const q = (S.projectQuery ?? '').trim().toLowerCase();
+  const has = (v) => v != null && String(v).toLowerCase().includes(q);
+  const list = !q ? all : all.map((p) => {
+    const hit = has(p.name) || has(p.folder);
+    const items = hit ? p.items : p.items.filter((i) => has(i.name) || has(i.app.name) || has(i.model));
+    return hit || items.length ? { ...p, items, more: hit ? p.more : 0 } : null;
+  }).filter(Boolean);
+  if (!list.length) return `<section class="card">${emptyBlock('No matches', `No project or session matches “${S.projectQuery.trim()}”.`)}</section>`;
+  return list.map((p) => projectCard(p, Boolean(q))).join('');
+}
+
+function projectCard(p, searching) {
+  const first = S.projects.projects[0]?.key;
+  const open = searching || (S.projectOpen ? S.projectOpen.has(p.key) : p.key === first);
+  const apps = p.apps.map((a) => `<span class="proj-app" title="${esc(a.name)}: ${esc(plural(a.sessions, a.id === 'team' || a.id === 'claude-api' ? 'task' : 'session'))}">${logo({ adapter: a.id, vendor: a.vendor, name: a.name }, 'xs')}<span class="num">${a.sessions}</span></span>`).join('');
+  const facts = [plural(p.sessions, 'session'), p.tasks ? plural(p.tasks, 'Meridian task') : null, p.tokens != null ? `${fmtNum(p.tokens)} tokens` : null, p.last_at ? `active ${rel(p.last_at)}` : null].filter(Boolean).join(' · ');
+  const tags = `${p.running ? ' <span class="tag accent">Active now</span>' : ''}${p.folder && !p.exists ? ' <span class="tag">Folder gone</span>' : ''}`;
+  return `<section class="card proj${open ? ' open' : ''}">
+    <button class="proj-head" data-action="project-toggle" data-key="${esc(p.key)}" aria-expanded="${open}">
+      <span class="proj-ico">${ICON.folder}</span>
+      <span class="proj-main"><span class="proj-name">${esc(p.name)}${tags}</span>
+        <span class="proj-path">${p.folder ? esc(p.folder) : 'These sessions didn’t record a folder.'}</span>
+        <span class="proj-facts">${esc(facts)}</span></span>
+      <span class="proj-apps">${apps}</span>
+      <span class="proj-chev">${ICON.chevron}</span>
+    </button>
+    ${open ? `<div class="proj-body">
+      <div class="rows">${p.items.map(projectItem).join('')}</div>
+      ${p.more ? `<p class="faint small">${plural(p.more, 'older session')} not shown.</p>` : ''}
+      ${p.open_task_id && S.data.desktop_app ? `<div class="form-actions"><button class="btn small" data-action="open-task-folder" data-id="${p.open_task_id}">${ICON.folder}Open folder</button></div>` : ''}
+    </div>` : ''}
+  </section>`;
+}
+
+function projectItem(i) {
+  const st = i.kind === 'session' ? SESSION_STATUS[i.status] ?? SESSION_STATUS.completed : TASK_STATUS[i.status] ?? TASK_STATUS.completed;
+  const sub = [i.app.name, i.last_at ? rel(i.last_at) : null, i.tokens != null ? `${fmtNum(i.tokens)} tokens` : null, i.model].filter(Boolean).join(' · ');
+  return `<div class="row proj-item">
+    ${logo({ adapter: i.app.id, vendor: i.app.vendor, name: i.app.name }, 'xs')}
+    <div class="row-main"><button class="link proj-item-title" data-action="open-task" data-id="${i.task_id}">${esc(i.name)}</button>
+      <div class="row-sub">${esc(sub)}${i.resume_why ? ` · <span class="faint" title="${esc(i.resume_why)}">can’t be resumed</span>` : ''}</div></div>
+    <div class="row-end">${pill(st.pill, st.label)}${i.resume ? `<button class="btn small" data-action="resume-session" data-id="${i.task_id}" title="Runs ${esc(i.resume.command)} in the project’s folder">${ICON.play}Resume</button>` : ''}</div>
+  </div>`;
+}
+
 /** The task list for the current filter and search, so typing in the search box only redraws the list. */
 function taskListHtml(groups, labels) {
   const d = S.data;
@@ -1925,6 +1984,12 @@ function cloudSyncCard(d) {
   else if (c.enabled) {
     const dev = `<b>${esc(c.device)}</b>`;
     status = `<p class="small">${c.busy ? `Uploading a copy from ${dev}…` : c.last_upload_at ? `The last copy from ${dev} went up ${esc(rel(c.last_upload_at))}.` : `No copy from ${dev} in the cloud yet; one goes up within the hour.`} Meridian checks once an hour and uploads a new copy only when something changed.</p>`;
+  }
+  // In the desktop app, nothing runs once the window closes unless Meridian stays in the tray, so say so and offer it.
+  const desk = d.settings?.desktop ?? {};
+  if (c.enabled && d.desktop_app && !desk.keep_running) {
+    status += `<div class="callout info small keep-running"><span>Backups pause whenever Meridian’s window is closed, and so does reading your AI apps’ sessions. Keep it running in the system tray so they carry on.</span>
+      <div class="form-actions"><button class="btn small" data-action="keep-running" ${dis}>Keep running in the tray</button>${desk.open_at_login ? '' : `<button class="btn small ghost" data-action="keep-running" data-login="1" ${dis}>Keep running and start at sign-in</button>`}</div></div>`;
   }
   const actions = c.enabled
     ? `<button class="btn" data-action="cloud-upload" ${dis}>${ICON.refresh}Back up now</button>
@@ -2628,6 +2693,19 @@ const AFTER = {
   settings() {
     loadCloudSync();
   },
+  projects() {
+    if (S.data?.demo || S.projectsLoading || (S.projects && Date.now() - S.projectsAt < 30_000)) return;
+    S.projectsLoading = true;
+    api('/api/projects')
+      .then((r) => {
+        S.projects = r;
+        S.projectsAt = Date.now();
+        // Typing in the search box isn't interrupted; the list catches up on the next refresh.
+        if (S.page === 'projects' && document.activeElement?.id !== 'project-search') renderPage();
+      })
+      .catch((err) => toast(err.message, true))
+      .finally(() => (S.projectsLoading = false));
+  },
   security() {
     if (S.data?.demo || S.secLoading || (S.sec && Date.now() - S.secAt < 20_000)) return;
     loadSecurity();
@@ -2837,7 +2915,10 @@ async function openTask(id, { refresh = false } = {}) {
         <button class="btn small danger" data-action="confirm-task-delete" data-id="${t.id}">Delete</button><button class="btn small ghost" data-action="cancel-task-delete">Keep</button></div>`
       : `<button class="btn ghost" data-action="task-delete" data-id="${t.id}">${ICON.trash}Delete task</button>`;
   const controls = session
-    ? `<p class="muted small">This is a ${esc(t.tool_name)} session on this computer, read from its logs. Open ${esc(t.tool_name)} to continue it.</p>`
+    ? t.resume && !S.data.demo
+      ? `<p class="muted small">This is a ${esc(t.tool_name)} session on this computer, read from its logs. Resume opens it again in a new window, in its folder, continuing the conversation.</p>
+        <div class="form-actions"><button class="btn" data-action="resume-session" data-id="${t.id}">${ICON.play}Resume in ${esc(t.tool_name)}</button><code class="resume-cmd">${esc(t.resume.command)}</code></div>`
+      : `<p class="muted small">This is a ${esc(t.tool_name)} session on this computer, read from its logs. ${t.resume_why ? `${esc(t.resume_why)} ` : ''}Open ${esc(t.tool_name)} to continue it.</p>`
     : mine && !S.data.demo
       ? `<div class="form-actions">${t.controls.includes('cancel') ? `<button class="btn danger" data-action="task-cancel" data-id="${t.id}">Cancel task</button>` : ''}
         ${again}${removing ? '' : del}</div>${removing ? del : ''}`
@@ -2852,7 +2933,7 @@ async function openTask(id, { refresh = false } = {}) {
     ${e ? `<div class="callout ${e.cls === 'err' ? 'err' : e.cls === 'warn' ? 'warn' : 'info'}"><b>${esc(e.text)}</b>${e.basis ? `, ${esc(e.basis)}` : ''}.</div>` : ''}
     <dl class="detail-grid">
       ${row('Tool', esc(t.tool_name))}
-      ${row('Folder', t.folder && `<code>${esc(t.folder)}</code>${S.data.desktop_app && !S.data.demo ? ` <button class="link" data-action="open-task-folder" data-id="${t.id}">${ICON.folder}Open</button>` : ''}<div class="faint small">${t.team ? 'The builder may change files; the others only read them' : t.access === 'git' ? 'May read files and run git commands only' : 'May read and change files, no commands'}</div>`)}
+      ${row('Folder', t.folder && `<code>${esc(t.folder)}</code>${S.data.desktop_app && !S.data.demo ? ` <button class="link" data-action="open-task-folder" data-id="${t.id}">${ICON.folder}Open</button>` : ''}${session ? '' : `<div class="faint small">${t.team ? 'The builder may change files; the others only read them' : t.access === 'git' ? 'May read files and run git commands only' : 'May read and change files, no commands'}</div>`}`)}
       ${row('Why this AI', t.route_why && esc(t.route_why))}
       ${row('Handed over', t.handoff && esc(t.handoff))}
       ${row('Started', at(t.started_at))}
@@ -3631,6 +3712,30 @@ const ACTIONS = {
     stopRunnerLink();
     redrawCloudSync();
   },
+  'project-toggle'(el) {
+    const key = el.dataset.key;
+    S.projectOpen ??= new Set(S.projects?.projects?.[0] ? [S.projects.projects[0].key] : []);
+    if (S.projectOpen.has(key)) S.projectOpen.delete(key);
+    else S.projectOpen.add(key);
+    $('#project-list').innerHTML = projectListHtml();
+  },
+  async 'resume-session'(el) {
+    el.disabled = true;
+    try {
+      const r = await api(`/api/sessions/${el.dataset.id}/resume`, { method: 'POST' });
+      toast(r.opened ? `${r.app} opened in a new window, continuing that session` : `Run this in ${r.folder}: ${r.command}`);
+    } finally {
+      if (el.isConnected) el.disabled = false;
+    }
+  },
+  /** Cloud sync's nudge: keep Meridian in the tray (and start it at sign-in) so backups keep going. */
+  async 'keep-running'(el) {
+    el.disabled = true;
+    const login = el.dataset.login === '1';
+    await api('/api/settings', { method: 'PUT', body: { desktop: { keep_running: true, ...(login ? { open_at_login: true } : {}) } } });
+    toast(login ? 'Meridian keeps running in the tray and starts when you sign in' : 'Meridian keeps running in the tray when you close its window');
+    await load({ force: true });
+  },
   'go-cloud-sync'() {
     location.hash = '#settings';
     setTimeout(() => $('#cloud-sync')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 250);
@@ -4352,6 +4457,9 @@ async function boot() {
         S.taskQuery = e.target.value;
         const { groups, labels } = taskGroups(S.data);
         $('#task-list').innerHTML = taskListHtml(groups, labels);
+      } else if (e.target.id === 'project-search') {
+        S.projectQuery = e.target.value;
+        $('#project-list').innerHTML = projectListHtml();
       }
     });
     document.addEventListener('keyup', (e) => {
