@@ -7,9 +7,9 @@
 <p align="center"><b>Your AI command center.</b><br>Every AI tool you use, its usage and limits, the work it's doing, and a map of how it all connects, in one private desktop app.</p>
 
 <p align="center">
-  <a href="../../releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Ayaan-M-Khan/Meridian?label=release"></a>
+  <a href="../../releases/latest"><img alt="Download the latest release" src="https://img.shields.io/badge/download-latest%20release-2ea44f"></a>
   <img alt="For Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4">
-  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/Ayaan-M-Khan/Meridian"></a>
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
 
 <p align="center">
