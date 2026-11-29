@@ -7,9 +7,16 @@
 <p align="center"><b>Your AI command center.</b><br>Every AI tool you use, its usage and limits, the work it's doing, and a map of how it all connects, in one private desktop app.</p>
 
 <p align="center">
-  <a href="../../releases/latest">Download for Windows</a> ·
-  <a href="#the-map">The map</a> ·
-  <a href="#sign-in--security">Sign-in &amp; security</a> ·
+  <a href="../../releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Ayaan-M-Khan/Meridian?label=release"></a>
+  <img alt="For Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/Ayaan-M-Khan/Meridian"></a>
+</p>
+
+<p align="center">
+  <a href="../../releases/latest"><b>Download for Windows</b></a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#connect-your-ai-tools-no-api-key">Connect your AI tools</a> ·
+  <a href="#what-a-task-changed">See and undo AI changes</a> ·
   <a href="#privacy--data">Privacy &amp; data</a>
 </p>
 
@@ -21,12 +28,16 @@ One dashboard for your AI tools: what's running, what's next, what you've spent,
 
 - **Your accounts, no API keys:** connect Claude Code, Codex, Gemini, GitHub Copilot and Cursor with the accounts you already use.
 - **Smart routing and teams:** each request goes to the AI best suited to it. An **AI team** splits work into plan, build, review and fix, and **Ask all** compares every AI's answer.
-- **Automations and saved prompts:** prompts that run on a schedule, once at a time you pick, or whenever you start them. Background tasks show live progress and an estimated finish.
 - **See what changed, and put it back:** a task that works in a folder lists every file it added, changed or deleted, with a line-by-line diff of each. One click undoes it, leaving alone anything you've changed since.
+- **Projects:** every folder your AI apps worked in, with their sessions. **Resume** opens one again in its own app, right where it left off.
+- **Automations and saved prompts:** prompts that run on a schedule, once at a time you pick, or whenever you start them. Background tasks show live progress and an estimated finish.
 - **The map:** your command center in the middle, your AI tools around it, and the routes your work takes.
+- **Cloud Runner and cloud sync:** follow Gemini jobs that run in your own Google AI Studio app while your computer is off, and keep an encrypted copy of your data there for your other computers.
 - **A workbench that feels like a code editor:** tabs, an explorer, a status bar, a command palette (Ctrl+P) and a chat side panel (Ctrl+L).
 - **Private by design:** everything stays on your computer, with no tracking. You get two-step verification, Sign in with Google, retention controls and one-click export or erase.
 - **Updates itself:** it checks for new versions and installs them in place, keeping your data.
+
+**Contents:** [Install](#desktop-app-windows) · [Connect your AI tools](#connect-your-ai-tools-no-api-key) · [The assistant](#the-assistant) · [Smart routing](#smart-routing) · [AI team and Ask all](#several-ais-at-once) · [What a task changed](#what-a-task-changed) · [Automations](#automations) · [Projects](#projects) · [The map](#the-map) · [Statistics](#statistics) · [Cloud Runner and cloud sync](#cloud-runner-your-app-in-google-ai-studio) · [Sign-in & security](#sign-in--security) · [Privacy & data](#privacy--data) · [Security notes](#security-notes) · [For developers](#run-it-as-a-server)
 
 > Meridian was called **AI Command Center** up to version 1.1. Updating moves your data folder to the new name automatically, and you stay signed in.
 
@@ -77,6 +88,150 @@ npm run dist
 
 The installer is written to `dist/`. Use `npm run app` to open the desktop app without packaging it, and `npm run icons` to regenerate the icons from `assets/icon.svg`.
 
+## Connect your AI tools (no API key)
+
+These connect through the provider's own command-line app on your computer and the account it's signed in with, so you don't need an API key. Once one is installed and signed in, it shows under **Connected** in the sidebar with a **Connect** button; one click connects it. Entries tracked by hand from early versions are labelled **manual** there.
+
+| Connection | Account | Command-line app | What the app reads from its logs |
+| --- | --- | --- | --- |
+| Claude Code | Claude (Pro or Max) | `claude` | Tokens by day and model, sessions (including the Claude desktop app's) |
+| Codex | ChatGPT (Plus, Pro or Team) | `codex` | Tokens by day and model, sessions, and your plan's usage limits |
+| Gemini (Antigravity) | Google (personal and Google One) | `agy` | Nothing: Antigravity doesn't save usage on disk |
+| Gemini CLI | Google (Workspace and paid) | `gemini` | Tokens by day and model, sessions |
+| GitHub Copilot | GitHub (Copilot plan) | `copilot` | Sessions, and tokens where its logs record them |
+| Cursor | Cursor | `agent` | Nothing: the Cursor CLI doesn't save usage on disk |
+
+Choose **Connect a tool** (the **+** at the top of the Explorer, or Ctrl+P → Connect a tool). The app looks for each one on this computer and shows whether it's installed and signed in. Once you connect one, it appears in the Explorer with a status dot, and its own page opens. If it still needs installing or signing in, that page walks you through it: **Install** and **Sign in with your account** open a console window that runs the provider's own installer or sign-in (`npm install -g …`, the official install script, `claude auth login`, `codex login`, `copilot login`, `agent login`, or a first run of `gemini` or `agy`). Signing in happens in your browser, on the provider's own page. The app never sees your password.
+
+Usage figures come from each app's own session logs, so token counts are exact. Cost isn't shown because plan usage isn't priced per token. Local apps are re-read every 2 minutes. Sessions active in the last 3 minutes show as running tasks. Codex's plan limits are as of its last session.
+
+Notes:
+
+- **Gemini:** since June 2026, Google serves free and Google One accounts through Antigravity CLI, not Gemini CLI. Gemini CLI now refuses those accounts with a message saying to move to Antigravity, and the app passes that on. Workspace and paid accounts can still use Gemini CLI.
+- **GitHub Copilot:** VS Code's `copilot` command installs Copilot CLI when it first runs, so the app skips it and only uses a real install (from npm or WinGet). It treats you as signed in if Copilot CLI has a stored sign-in, a GitHub token is set, or the GitHub CLI (`gh`) is signed in, which Copilot CLI also uses.
+- **Antigravity** changes MCP permissions only in your global settings, which the app leaves alone. So in the chat it gets a read-only snapshot of your dashboard instead of the app's functions: it answers questions but can't change anything. It takes part in the AI team fully.
+- **Perplexity** has no sign-in other apps can use and no command-line app, so it stays tracked by hand. The old "track by hand" entries for Claude, ChatGPT, Gemini, Cursor and Copilot still work for tools you added before; their pages offer the sign-in version.
+
+Signing in to claude.ai, chatgpt.com or gemini.google.com directly from this app isn't possible: none of them offers sign-in for other apps. Going through their own command-line apps is the supported way to use your account here. These run on your computer with your own account, for your own use.
+
+## The assistant
+
+The **Assistant** page, the command bar on the overview, and **Ask** on each tool's page all go to one assistant. It runs through the first one ready of Claude Code, a Claude API key, Codex, Gemini CLI, Gemini (Antigravity), GitHub Copilot and Cursor, or the one you pick in **Settings → Assistant** or in the chat. The same choice runs:
+
+- **The chat.** It reads your tools, tasks, spending and alerts through the app's own functions and answers from what they return. It can also set budgets and the monthly ceiling, mark alerts read, sync tools, and start, cancel or rerun background tasks, but only when you ask. It can't add or remove tools, change keys, or control tasks or sessions that other tools run.
+- **Background tasks.** Choose **New assistant task** on the Tasks page, or ask for one in the chat. It works through the task on its own and reports its progress, so the Tasks page shows a live progress bar, the current step and an expected finish. The result is saved on the task. Two run at a time; others wait in the queue. They stop if you close the app.
+- **The daily summary** on the overview.
+
+**Follow-ups.** A finished or failed assistant task, AI team task or Ask all has **Continue from here** on its panel: write what to do next (“make it shorter”, “now add tests”) and a new task starts that runs the same way, in the same folder for an AI team, and gets the earlier request and result to build on. The earlier result is passed as material, not as instructions. The new task links back to the one it continues.
+
+**Run again** repeats a finished task. For an assistant task you can pick which AI runs it this time, to compare how two AIs handle the same request. **Delete task** removes a finished task with its result and its list of changed files, after asking. Sessions read from AI apps' logs aren't deleted here; turn them off in Privacy & data instead.
+
+**Folders.** Wherever you give a task a folder, the folders you used last are offered underneath, so one click fills it in.
+
+**Conversations** can be renamed (the pencil above the chat) and saved as a Markdown file, with each reply labelled with the AI that wrote it. Ctrl+P finds them by name.
+
+**How it runs.** When it runs through a command-line app, the app's functions are offered to it as an MCP server (`server/local/mcp-bridge.cjs`). That server only relays calls back to this app, with a token that works for that one run. The CLI's own tools are switched off or limited: no shell commands except git in a git task's folder, and no file changes outside tasks given a folder. It runs in its own folder inside the app's data folder, so its sessions stay apart from yours (a task given one of your folders runs there instead, and the app notes when and where so that run isn't listed again among your sessions), and its usage is counted under that tool from its logs. Runs the app starts also turn off the CLI's auto-update for that run, so a run never stops to update.
+
+**Models.** Each AI app's page has **Model for runs from this app** (for example `sonnet` in Claude Code), used for everything the app runs through it; a lighter model uses less of your plan. **Settings → Assistant** can also build the daily summary from fixed rules only, so it never uses an AI.
+
+**With a Claude API key** instead (**Settings → Claude API key**, a regular key, not the Admin key), it uses Claude Opus 5.5 and each response's tokens are recorded under the built-in **Assistant** tool. If you also connect the Claude API (Admin key) integration, your real spend appears there, and the assistant's tokens are left out of the totals so they aren't counted twice. Web search is available with an API key only, is off by default, and is billed on top of tokens.
+
+## Smart routing
+
+With the assistant on **Automatic** (Settings → Assistant), every request goes to the AI best suited to it, decided without asking an AI, so routing costs nothing:
+
+1. **What kind of task it is:** building and coding, debugging, git, writing, research, analysis, planning or a quick question, from the words in the request.
+2. **Who is strongest at it** (starting points in `server/router.js`):
+
+   | Kind of work | Goes to first |
+   | --- | --- |
+   | Building and coding (“build me a landing page”, “add a dark mode feature”) | Claude Code |
+   | Debugging (“fix this TypeError”, “why are my tests failing”) | Codex or Gemini, shared between them |
+   | Git (commit, push, pull, branches, pull requests) | GitHub Copilot, else Claude Code |
+   | Planning | Codex |
+   | Research | Gemini |
+   | Writing | Claude |
+   | Quick questions | Copilot |
+
+   Only connected, signed-in AIs count: with Codex not connected, debugging goes to Gemini.
+3. **Credits:**
+   - Plans you already pay for come before a pay-per-use API key.
+   - An AI near its plan limit is used less, and one at its limit is skipped. Codex reports its limits; the others don't.
+   - Among equally good AIs, the one used least today goes first, so no plan sits idle.
+4. **Reliability:** an AI whose recent runs here failed (signed out, blocked, timing out) is tried after the others.
+5. **Hand-over:** if the AI it picked can't take the work at all (not installed, or its account can't use it), the next best AI gets it, and the task (**Handed over**) or the chat says so. Gemini CLI signed in with a personal Google account is one: Google now sends those accounts to Antigravity, so Meridian marks Gemini CLI not ready with that reason until you sign in there with a Workspace or paid account, or press **Check again** on its page. Connect **Gemini (Antigravity)** to use Gemini with a personal account.
+
+The command bar shows where a request will go as you type. Background tasks and the AI team's roles are routed the same way. A task's panel says, under **Why this AI**, which kind of work it was taken for and why that AI was picked. Pick a specific AI in Settings or the chat to turn routing off.
+
+**In the chat**, each new piece of work goes to the AI best suited to it: ask for a component and Claude Code answers; ask next to debug it and the conversation moves to Codex or Gemini, with a note under your message saying where it went and why. Quick follow-ups (“thanks”, “make it shorter”) stay with the AI already answering, and so does anything that AI is about as good at, so a conversation doesn't hop around. Each reply shows which AI wrote it. If the AI a message went to isn't installed or its account can't use it, the next best AI answers instead and the note says why. If it fails another way (signed out, timed out), the conversation stays with the AI that was answering and your message comes back to send again.
+
+**Git work.** Give a background task a folder (**New assistant task → Folder to work in**, or ask in the chat with the folder's full path). A git request there (commit, push, pull, branches) goes to GitHub Copilot, or Claude Code if Copilot isn't connected, and that AI may then read the files and run git commands in that folder only: no other commands and no file edits. `git reset`, `git clean`, `git filter-branch` and `git filter-repo` are refused outright (to unstage, the AI uses `git restore --staged`). Every push in a git task also goes through a check Meridian adds for that run only: it refuses any push that would overwrite or delete history on the remote, so a force-push is stopped whatever flags it uses (`--force`, `-f`, `--force-with-lease`, `+branch`), and so is deleting a remote branch. Your repository's own hooks still run. A push uses your own git setup and sign-in; if git asks for credentials or hits a merge conflict, the task stops and says so. Other tasks with a folder may read and change files there but run no commands. The AI team doesn't run git: its builder changes files, and you can follow up with an assistant task to commit.
+
+To steer it without turning it off, choose an AI for a kind of task under **Settings → Smart routing**, for example Codex for planning or Gemini for research. Your choice goes first unless it isn't ready or is at its plan limit; then Automatic picks the next best and says why.
+
+## Several AIs at once
+
+The overview's command bar has three modes: **Ask** (the assistant), **AI team** (split the work) and **Ask all** (compare answers).
+
+**Ask all** sends one request to every connected AI (up to six) at the same time. Each answers on its own, then the builder (Claude Code first) combines the answers into one, saying where they disagreed. The task keeps every AI's answer, so you can compare them. If combining fails, the separate answers are still saved.
+
+### The AI team
+
+Give one goal to several AIs that split the work. Switch the command bar to **AI team**, or choose **New AI team task** on the Tasks page. Your connected AIs split the work, each doing the part it's best suited to:
+
+| Stage | Role | First choice, then |
+| --- | --- | --- |
+| Plan | Planner | Codex, Claude Code, Gemini, Copilot, Cursor |
+| Build | Builder | Claude Code, Claude API, Cursor, Copilot, Codex |
+| Review | Reviewer | Codex, Claude Code, Gemini, Copilot (a different AI from the builder when one is ready) |
+| Debug | Debugger | Gemini CLI, Gemini (Antigravity), Claude Code, Codex, Copilot |
+| Fix | Builder | The builder applies the reviewer's and debugger's fixes |
+| Final check | Reviewer | One more look |
+
+If the review approves the work, the debug and fix stages are skipped. If an AI can't do its part (signed out, blocked, timed out), the next one suited to that role takes over, and the task shows who did. Change who does what in **Settings → AI team**.
+
+Without a folder, the result is text (a draft, a plan, code to copy), saved on the task. With a folder (**Choose…** opens a folder picker), the builder creates and changes files in it, while the planner, reviewer and debugger can only read them. None of them run commands that change anything; Codex reads files by listing and printing them, inside its own sandbox (on Windows, Codex's unelevated Windows sandbox, which needs no admin rights, unless you chose another in Codex's `config.toml`). Use a folder you have a copy of, such as a git project. Working in a folder needs AI apps on this computer; the Claude API can't read or change files.
+
+Each team task shows on the Tasks page with live progress, an expected finish, and a timeline of the stages, including what each AI wrote. One team task runs at a time; others wait in the queue. The assistant can also start one when you ask it to have the team do something.
+
+## What a task changed
+
+When an assistant task or an AI team works in a folder, its panel lists **What changed**: every file it added, changed or deleted, with the lines added and removed, and a line-by-line diff of each text file when you open it. **Open** next to the folder shows it in File Explorer.
+
+<p align="center"><img src="docs/screenshots/changes.png" width="720" alt="A finished AI team task's panel: What changed, with a Put back button, lists three files with lines added and removed, and two of them are open to show their diffs"></p>
+
+- Meridian reads the folder when the task starts and again when it ends, and compares the two. It only reads files: it runs no programs in the folder (not even git), and never follows links that lead out of it.
+- Files that often hold passwords or keys (`.env`, private keys, credential files) are listed when they change, but their contents are never kept, so they don't end up in the app's data or in a backup.
+- Generated and downloaded folders (`.git`, `node_modules`, `dist`, `.venv` and the like) aren't read. Binary files are listed without a diff, and so are very large ones. A very large folder is read up to 20,000 files, and the panel says when some changes may be missing.
+- Changes you or other programs made in the folder while the task ran are included too, since the app can't tell them apart.
+- The list is kept with the task: deleting the task, or the retention clean-up in Privacy & data, removes it. Backups and your downloaded copy include it.
+
+### Putting it back
+
+**Put back** in **What changed** undoes the task's changes in the folder: changed files get their earlier contents, files it added are deleted (with any folders it created, once they're empty), and files it deleted come back. Each file's row can also be put back on its own. It asks first, in plain words.
+
+- A file is touched only if it's still exactly as the task left it, checked by its contents. Anything you or another program changed since is left as it is, and the panel says which files, and why, before and after you choose Put back.
+- Changed files come back byte for byte, line endings and all. To make that possible, Meridian keeps a copy of each text file the task changed or deleted, as it was before the run, for 30 days (up to 8 MB per task). Files that often hold passwords or keys, binary files and very large files aren't kept, so they're listed as not put back.
+- It writes only inside the task's folder: never through a link or junction, never into `.git` or the other folders it doesn't read, and never while another task is working in the same folder.
+- Git tasks can't be put back here, since their work may already be committed or pushed: undo those with git.
+- Backups and your downloaded copy leave out the earlier copies, so a task restored from a backup shows its changes but can't put them back.
+
+## Automations
+
+The **Automations** page keeps prompts that run:
+
+- **On a schedule:** every hour, every day, every weekday or once a week, at a time you choose (this computer's local time).
+- **Once:** on a date and at a time you pick, for example a long AI team task tonight while you're away. After its run it's kept, marked as run once, until you delete it or give it a new time.
+- **Only when you run it:** a saved prompt you start with **Run now**, or from Ctrl+P (type its name). Useful for requests you repeat, like explaining a project or a release checklist.
+
+Each one runs as an assistant task or an AI team task (either optionally in a project folder) or Ask all. An assistant task with a git repository's folder can, for example, commit and push your notes every evening; it runs as a git task (see **Git work**).
+
+- Every run goes through smart routing, shows up in Tasks with live progress, and alerts you when it finishes, like a task you start yourself.
+- **Run now** tries one straight away; its switch pauses one without deleting it.
+- **Pause all** stops every scheduled run until you resume, for example while you're travelling or saving your plans' usage. Runs that come due in between are skipped, not caught up, and a one-time run whose time passed is turned off with a note. Saved prompts and Run now still work.
+- Runs happen while the app is open or in the tray. A run that was due while the app was closed is skipped and noted, instead of starting late or several times at once.
+- The overview's **Up next** lists the next runs. Start from one of the ideas on the page or write your own.
+
 ## Projects
 
 **Projects** in the icon bar shows the folders your AI apps worked in recently, newest first:
@@ -104,6 +259,54 @@ The installer is written to `dist/`. Use `npm run app` to open the desktop app w
   - **Search the map** finds a place and flies there.
 - **Place cards:** click a place to open its card: status, tokens today and this month, requests routed there, how often its runs finished well, plan limits, and buttons to open it or chat with it.
 - **Without a mouse:** with the map focused, the arrow keys move it, **+** and **−** zoom, **0** shows everything, Tab moves between places, Enter opens one and Escape closes its card. **Every place as a list** under the map has the same facts as a table.
+
+## Statistics
+
+The **Statistics** page fits on about one screen:
+
+- A strip of this month's totals: tokens, requests, AI runs, AI team tasks and the busiest day.
+- Tokens per day for 30 days with a 7-day average, and each tool's share of this month's tokens.
+- How each AI did on the work it ran here: success rate, typical time, how often its work passed the first review, and approvals it gave.
+- What kinds of requests you send, where Automatic sent them, and how much input each tool reused from its cache.
+- The latest routing decisions with their reasons (the rest are one click away).
+
+Every figure comes from reported usage, runs here and routing decisions; nothing is estimated. A tool keeps the same chart color on Statistics and Usage & Costs, the colors are checked to stay distinguishable for color-blind readers, and every chart has its figures beside it or in a table. With more than six tools, the smallest are grouped as one gray "other tools" part instead of repeating a color.
+
+## Task ETAs and the watcher
+
+For every running task, the app works out an expected finish and says what it's based on:
+
+1. **Reported:** the task sent an `eta`.
+2. **From its progress:** a line fitted through its recent `progress` reports, extended to 100%.
+3. **From earlier runs:** the usual length of finished runs with the same name on the same tool.
+
+If none of these is available, the app shows "No finish estimate yet" rather than a guess. Every minute it also checks for two kinds of problems and raises an alert for each one (both can be switched off in Settings):
+
+- **Stalled:** a task that reports progress regularly has gone quiet for much longer than usual.
+- **Overdue:** a task is well past its expected finish.
+
+## Cloud Runner (your app in Google AI Studio)
+
+Automations and background tasks run while Meridian is open. For work that should keep going while your computer is off, build **Meridian Cloud Runner** in your own Google AI Studio and connect it here:
+
+- **The runner** is a small web app in your AI Studio. You sign in with Google and give it Gemini jobs; each runs on its server and keeps its result, any error and its token counts. The first Google account to sign in becomes its owner, and only the owner and the people they add can run jobs, so publishing it doesn't let anyone else spend your Gemini quota.
+- **Connecting it, by signing in:** in Meridian, **Settings → Cloud sync**, enter your runner's address (as your browser shows it, like `your-runner.ai.studio`) and choose **Sign in with Google**. Your browser opens the runner; sign in there with Google and click **Allow**. The runner sends the browser back to Meridian's own address (127.0.0.1) with a one-time code, and Meridian swaps the code for an access key directly with the runner, proving with a secret only it holds (PKCE) that it started the sign-in. You never see or copy the key, and the runner lists it under **Connect Meridian**, labelled with the computer's name, where you can revoke it. The runner only sends codes to this computer's own address, and a code works once, within five minutes. Signing in again (when a key was revoked, say) gives the same connection a new key.
+- **Connecting it with an access key:** in the runner, open **Connect Meridian** and create an access key (shown once; the runner keeps only a scrambled copy). In Meridian, **Connect a tool → Cloud Runner (AI Studio)** and paste the feed URL, a space, then the key.
+- **What you see here:** its jobs on Tasks (status, result and errors), with an alert when one fails, the map and Usage & Costs (Gemini's token counts per day and model), at each sync of API tools. The first sync brings in earlier jobs quietly, without an alert for each.
+- **What's shared:** Meridian sends the runner only the access key over HTTPS (and, when you sign in, the one-time code and this computer's name), and only reads. It can't start, stop or change jobs there. Revoke the key in the runner to cut Meridian off. With cloud sync on (below), it also sends encrypted copies of your data.
+
+### Cloud sync
+
+**Settings → Cloud sync** keeps an encrypted copy of your data in the runner, so another computer can pick up where this one left off:
+
+- **What's in a copy:** what a backup file holds: tools, tasks and their results, conversations, alerts, automations and settings. Never your password, API keys or ingest tokens.
+- **Encrypted here:** each copy is compressed and encrypted on this computer with AES-256-GCM, using a key made from your passphrase with scrypt. The passphrase never leaves this computer and isn't stored; Meridian keeps the key made from it, encrypted like your API keys. The runner stores data it can't read, in your own Google Cloud project, and keeps the newest five copies.
+- **While Meridian is closed:** nothing runs once its window closes, so backups wait. With cloud sync on, the card offers **Keep running in the tray** (and starting at sign-in), so copies keep going up.
+- **Turning it on:** connect the Cloud Runner first (signing in is enough, see above), then choose a passphrase (at least 10 characters). It uses the connection's access key, so there's nothing else to paste. The first copy goes up straight away; after that Meridian checks once an hour and uploads a new copy only when something changed. **Back up now** uploads one at any time.
+- **On another computer:** install Meridian and create its account; the welcome screen links to **Bring it here from your Cloud Runner**. In **Settings → Cloud sync**, enter your runner's address, choose **Sign in with Google** and click **Allow** in the browser. Meridian connects and lists the copies; pick one, and enter its passphrase and your Meridian password. The restore keeps that computer's Cloud Runner connection, and turns on cloud sync with the same passphrase unless you untick it.
+- **Forgot the passphrase?** It can't be recovered, and nobody can open the copies without it. Turn cloud sync off and on again with a new passphrase; new copies use it.
+- **Deleting copies:** **Copies in the cloud → Delete all** in Meridian, or **Meridian backups** in the runner. Turning cloud sync off stops uploads and forgets the key; copies already in the cloud stay until you delete them. A file restore keeps the Cloud Runner connection while cloud sync is on, so syncing carries on.
+- **Cost:** the runner stores copies in Firestore in your own Google Cloud project. With billing off there, Google can't charge for it; if storage ever ran past the free quota, uploads would fail with a message rather than cost anything.
 
 ## Sign-in & security
 
@@ -163,197 +366,23 @@ The interface loads nothing from other sites. Its typeface (Inter, SIL Open Font
 - **Readability:** secondary text meets WCAG AA contrast in both themes.
 - **Motion:** "Reduce motion" in Windows turns off the animations.
 
-## Sign in with your account (no API key)
+## Security notes
 
-These connect through the provider's own command-line app on your computer and the account it's signed in with, so you don't need an API key. Once one is installed and signed in, it shows under **Connected** in the sidebar with a **Connect** button; one click connects it. Entries tracked by hand from early versions are labelled **manual** there.
-
-| Connection | Account | Command-line app | What the app reads from its logs |
-| --- | --- | --- | --- |
-| Claude Code | Claude (Pro or Max) | `claude` | Tokens by day and model, sessions (including the Claude desktop app's) |
-| Codex | ChatGPT (Plus, Pro or Team) | `codex` | Tokens by day and model, sessions, and your plan's usage limits |
-| Gemini (Antigravity) | Google (personal and Google One) | `agy` | Nothing: Antigravity doesn't save usage on disk |
-| Gemini CLI | Google (Workspace and paid) | `gemini` | Tokens by day and model, sessions |
-| GitHub Copilot | GitHub (Copilot plan) | `copilot` | Sessions, and tokens where its logs record them |
-| Cursor | Cursor | `agent` | Nothing: the Cursor CLI doesn't save usage on disk |
-
-Choose **Connect a tool** (the **+** at the top of the Explorer, or Ctrl+P → Connect a tool). The app looks for each one on this computer and shows whether it's installed and signed in. Once you connect one, it appears in the Explorer with a status dot, and its own page opens. If it still needs installing or signing in, that page walks you through it: **Install** and **Sign in with your account** open a console window that runs the provider's own installer or sign-in (`npm install -g …`, the official install script, `claude auth login`, `codex login`, `copilot login`, `agent login`, or a first run of `gemini` or `agy`). Signing in happens in your browser, on the provider's own page. The app never sees your password.
-
-Usage figures come from each app's own session logs, so token counts are exact. Cost isn't shown because plan usage isn't priced per token. Local apps are re-read every 2 minutes. Sessions active in the last 3 minutes show as running tasks. Codex's plan limits are as of its last session.
-
-Notes:
-
-- **Gemini:** since June 2026, Google serves free and Google One accounts through Antigravity CLI, not Gemini CLI. Gemini CLI now refuses those accounts with a message saying to move to Antigravity, and the app passes that on. Workspace and paid accounts can still use Gemini CLI.
-- **GitHub Copilot:** VS Code's `copilot` command installs Copilot CLI when it first runs, so the app skips it and only uses a real install (from npm or WinGet). It treats you as signed in if Copilot CLI has a stored sign-in, a GitHub token is set, or the GitHub CLI (`gh`) is signed in, which Copilot CLI also uses.
-- **Antigravity** changes MCP permissions only in your global settings, which the app leaves alone. So in the chat it gets a read-only snapshot of your dashboard instead of the app's functions: it answers questions but can't change anything. It takes part in the AI team fully.
-- **Perplexity** has no sign-in other apps can use and no command-line app, so it stays tracked by hand. The old "track by hand" entries for Claude, ChatGPT, Gemini, Cursor and Copilot still work for tools you added before; their pages offer the sign-in version.
-
-Signing in to claude.ai, chatgpt.com or gemini.google.com directly from this app isn't possible: none of them offers sign-in for other apps. Going through their own command-line apps is the supported way to use your account here. These run on your computer with your own account, for your own use.
-
-## Smart routing
-
-With the assistant on **Automatic** (Settings → Assistant), every request goes to the AI best suited to it, decided without asking an AI, so routing costs nothing:
-
-1. **What kind of task it is:** building and coding, debugging, git, writing, research, analysis, planning or a quick question, from the words in the request.
-2. **Who is strongest at it** (starting points in `server/router.js`):
-
-   | Kind of work | Goes to first |
-   | --- | --- |
-   | Building and coding (“build me a landing page”, “add a dark mode feature”) | Claude Code |
-   | Debugging (“fix this TypeError”, “why are my tests failing”) | Codex or Gemini, shared between them |
-   | Git (commit, push, pull, branches, pull requests) | GitHub Copilot, else Claude Code |
-   | Planning | Codex |
-   | Research | Gemini |
-   | Writing | Claude |
-   | Quick questions | Copilot |
-
-   Only connected, signed-in AIs count: with Codex not connected, debugging goes to Gemini.
-3. **Credits:**
-   - Plans you already pay for come before a pay-per-use API key.
-   - An AI near its plan limit is used less, and one at its limit is skipped. Codex reports its limits; the others don't.
-   - Among equally good AIs, the one used least today goes first, so no plan sits idle.
-4. **Reliability:** an AI whose recent runs here failed (signed out, blocked, timing out) is tried after the others.
-5. **Hand-over:** if the AI it picked can't take the work at all (not installed, or its account can't use it), the next best AI gets it, and the task (**Handed over**) or the chat says so. Gemini CLI signed in with a personal Google account is one: Google now sends those accounts to Antigravity, so Meridian marks Gemini CLI not ready with that reason until you sign in there with a Workspace or paid account, or press **Check again** on its page. Connect **Gemini (Antigravity)** to use Gemini with a personal account.
-
-The command bar shows where a request will go as you type. Background tasks and the AI team's roles are routed the same way. A task's panel says, under **Why this AI**, which kind of work it was taken for and why that AI was picked. Pick a specific AI in Settings or the chat to turn routing off.
-
-**In the chat**, each new piece of work goes to the AI best suited to it: ask for a component and Claude Code answers; ask next to debug it and the conversation moves to Codex or Gemini, with a note under your message saying where it went and why. Quick follow-ups (“thanks”, “make it shorter”) stay with the AI already answering, and so does anything that AI is about as good at, so a conversation doesn't hop around. Each reply shows which AI wrote it. If the AI a message went to isn't installed or its account can't use it, the next best AI answers instead and the note says why. If it fails another way (signed out, timed out), the conversation stays with the AI that was answering and your message comes back to send again.
-
-**Git work.** Give a background task a folder (**New assistant task → Folder to work in**, or ask in the chat with the folder's full path). A git request there (commit, push, pull, branches) goes to GitHub Copilot, or Claude Code if Copilot isn't connected, and that AI may then read the files and run git commands in that folder only: no other commands and no file edits. `git reset`, `git clean`, `git filter-branch` and `git filter-repo` are refused outright (to unstage, the AI uses `git restore --staged`). Every push in a git task also goes through a check Meridian adds for that run only: it refuses any push that would overwrite or delete history on the remote, so a force-push is stopped whatever flags it uses (`--force`, `-f`, `--force-with-lease`, `+branch`), and so is deleting a remote branch. Your repository's own hooks still run. A push uses your own git setup and sign-in; if git asks for credentials or hits a merge conflict, the task stops and says so. Other tasks with a folder may read and change files there but run no commands. The AI team doesn't run git: its builder changes files, and you can follow up with an assistant task to commit.
-
-To steer it without turning it off, choose an AI for a kind of task under **Settings → Smart routing**, for example Codex for planning or Gemini for research. Your choice goes first unless it isn't ready or is at its plan limit; then Automatic picks the next best and says why.
-
-## Automations
-
-The **Automations** page keeps prompts that run:
-
-- **On a schedule:** every hour, every day, every weekday or once a week, at a time you choose (this computer's local time).
-- **Once:** on a date and at a time you pick, for example a long AI team task tonight while you're away. After its run it's kept, marked as run once, until you delete it or give it a new time.
-- **Only when you run it:** a saved prompt you start with **Run now**, or from Ctrl+P (type its name). Useful for requests you repeat, like explaining a project or a release checklist.
-
-Each one runs as an assistant task or an AI team task (either optionally in a project folder) or Ask all. An assistant task with a git repository's folder can, for example, commit and push your notes every evening; it runs as a git task (see **Git work**).
-
-- Every run goes through smart routing, shows up in Tasks with live progress, and alerts you when it finishes, like a task you start yourself.
-- **Run now** tries one straight away; its switch pauses one without deleting it.
-- **Pause all** stops every scheduled run until you resume, for example while you're travelling or saving your plans' usage. Runs that come due in between are skipped, not caught up, and a one-time run whose time passed is turned off with a note. Saved prompts and Run now still work.
-- Runs happen while the app is open or in the tray. A run that was due while the app was closed is skipped and noted, instead of starting late or several times at once.
-- The overview's **Up next** lists the next runs. Start from one of the ideas on the page or write your own.
-
-## Statistics
-
-The **Statistics** page fits on about one screen:
-
-- A strip of this month's totals: tokens, requests, AI runs, AI team tasks and the busiest day.
-- Tokens per day for 30 days with a 7-day average, and each tool's share of this month's tokens.
-- How each AI did on the work it ran here: success rate, typical time, how often its work passed the first review, and approvals it gave.
-- What kinds of requests you send, where Automatic sent them, and how much input each tool reused from its cache.
-- The latest routing decisions with their reasons (the rest are one click away).
-
-Every figure comes from reported usage, runs here and routing decisions; nothing is estimated. A tool keeps the same chart color on Statistics and Usage & Costs, the colors are checked to stay distinguishable for color-blind readers, and every chart has its figures beside it or in a table. With more than six tools, the smallest are grouped as one gray "other tools" part instead of repeating a color.
-
-## Several AIs at once
-
-The overview's command bar has three modes: **Ask** (the assistant), **AI team** (split the work) and **Ask all** (compare answers).
-
-**Ask all** sends one request to every connected AI (up to six) at the same time. Each answers on its own, then the builder (Claude Code first) combines the answers into one, saying where they disagreed. The task keeps every AI's answer, so you can compare them. If combining fails, the separate answers are still saved.
-
-### The AI team
-
-Give one goal to several AIs that split the work. Switch the command bar to **AI team**, or choose **New AI team task** on the Tasks page. Your connected AIs split the work, each doing the part it's best suited to:
-
-| Stage | Role | First choice, then |
-| --- | --- | --- |
-| Plan | Planner | Codex, Claude Code, Gemini, Copilot, Cursor |
-| Build | Builder | Claude Code, Claude API, Cursor, Copilot, Codex |
-| Review | Reviewer | Codex, Claude Code, Gemini, Copilot (a different AI from the builder when one is ready) |
-| Debug | Debugger | Gemini CLI, Gemini (Antigravity), Claude Code, Codex, Copilot |
-| Fix | Builder | The builder applies the reviewer's and debugger's fixes |
-| Final check | Reviewer | One more look |
-
-If the review approves the work, the debug and fix stages are skipped. If an AI can't do its part (signed out, blocked, timed out), the next one suited to that role takes over, and the task shows who did. Change who does what in **Settings → AI team**.
-
-Without a folder, the result is text (a draft, a plan, code to copy), saved on the task. With a folder (**Choose…** opens a folder picker), the builder creates and changes files in it, while the planner, reviewer and debugger can only read them. None of them run commands that change anything; Codex reads files by listing and printing them, inside its own sandbox (on Windows, Codex's unelevated Windows sandbox, which needs no admin rights, unless you chose another in Codex's `config.toml`). Use a folder you have a copy of, such as a git project. Working in a folder needs AI apps on this computer; the Claude API can't read or change files.
-
-Each team task shows on the Tasks page with live progress, an expected finish, and a timeline of the stages, including what each AI wrote. One team task runs at a time; others wait in the queue. The assistant can also start one when you ask it to have the team do something.
-
-## The assistant
-
-The **Assistant** page, the command bar on the overview, and **Ask** on each tool's page all go to one assistant. It runs through the first one ready of Claude Code, a Claude API key, Codex, Gemini CLI, Gemini (Antigravity), GitHub Copilot and Cursor, or the one you pick in **Settings → Assistant** or in the chat. The same choice runs:
-
-- **The chat.** It reads your tools, tasks, spending and alerts through the app's own functions and answers from what they return. It can also set budgets and the monthly ceiling, mark alerts read, sync tools, and start, cancel or rerun background tasks, but only when you ask. It can't add or remove tools, change keys, or control tasks or sessions that other tools run.
-- **Background tasks.** Choose **New assistant task** on the Tasks page, or ask for one in the chat. It works through the task on its own and reports its progress, so the Tasks page shows a live progress bar, the current step and an expected finish. The result is saved on the task. Two run at a time; others wait in the queue. They stop if you close the app.
-- **The daily summary** on the overview.
-
-**Follow-ups.** A finished or failed assistant task, AI team task or Ask all has **Continue from here** on its panel: write what to do next (“make it shorter”, “now add tests”) and a new task starts that runs the same way, in the same folder for an AI team, and gets the earlier request and result to build on. The earlier result is passed as material, not as instructions. The new task links back to the one it continues.
-
-**Run again** repeats a finished task. For an assistant task you can pick which AI runs it this time, to compare how two AIs handle the same request. **Delete task** removes a finished task with its result and its list of changed files, after asking. Sessions read from AI apps' logs aren't deleted here; turn them off in Privacy & data instead.
-
-**Folders.** Wherever you give a task a folder, the folders you used last are offered underneath, so one click fills it in.
-
-**Conversations** can be renamed (the pencil above the chat) and saved as a Markdown file, with each reply labelled with the AI that wrote it. Ctrl+P finds them by name.
-
-## What a task changed
-
-When an assistant task or an AI team works in a folder, its panel lists **What changed**: every file it added, changed or deleted, with the lines added and removed, and a line-by-line diff of each text file when you open it. **Open** next to the folder shows it in File Explorer.
-
-<p align="center"><img src="docs/screenshots/changes.png" width="720" alt="A finished AI team task's panel: What changed, with a Put back button, lists three files with lines added and removed, and two of them are open to show their diffs"></p>
-
-- Meridian reads the folder when the task starts and again when it ends, and compares the two. It only reads files: it runs no programs in the folder (not even git), and never follows links that lead out of it.
-- Files that often hold passwords or keys (`.env`, private keys, credential files) are listed when they change, but their contents are never kept, so they don't end up in the app's data or in a backup.
-- Generated and downloaded folders (`.git`, `node_modules`, `dist`, `.venv` and the like) aren't read. Binary files are listed without a diff, and so are very large ones. A very large folder is read up to 20,000 files, and the panel says when some changes may be missing.
-- Changes you or other programs made in the folder while the task ran are included too, since the app can't tell them apart.
-- The list is kept with the task: deleting the task, or the retention clean-up in Privacy & data, removes it. Backups and your downloaded copy include it.
-
-### Putting it back
-
-**Put back** in **What changed** undoes the task's changes in the folder: changed files get their earlier contents, files it added are deleted (with any folders it created, once they're empty), and files it deleted come back. Each file's row can also be put back on its own. It asks first, in plain words.
-
-- A file is touched only if it's still exactly as the task left it, checked by its contents. Anything you or another program changed since is left as it is, and the panel says which files, and why, before and after you choose Put back.
-- Changed files come back byte for byte, line endings and all. To make that possible, Meridian keeps a copy of each text file the task changed or deleted, as it was before the run, for 30 days (up to 8 MB per task). Files that often hold passwords or keys, binary files and very large files aren't kept, so they're listed as not put back.
-- It writes only inside the task's folder: never through a link or junction, never into `.git` or the other folders it doesn't read, and never while another task is working in the same folder.
-- Git tasks can't be put back here, since their work may already be committed or pushed: undo those with git.
-- Backups and your downloaded copy leave out the earlier copies, so a task restored from a backup shows its changes but can't put them back.
-
-When it runs through a command-line app, the app's functions are offered to it as an MCP server (`server/local/mcp-bridge.cjs`). That server only relays calls back to this app, with a token that works for that one run. The CLI's own tools are switched off or limited: no shell commands except git in a git task's folder, and no file changes outside tasks given a folder. It runs in its own folder inside the app's data folder, so its sessions stay apart from yours (a task given one of your folders runs there instead, and the app notes when and where so that run isn't listed again among your sessions), and its usage is counted under that tool from its logs. Runs the app starts also turn off the CLI's auto-update for that run, so a run never stops to update.
-
-Each AI app's page has **Model for runs from this app** (for example `sonnet` in Claude Code), used for everything the app runs through it; a lighter model uses less of your plan. **Settings → Assistant** can also build the daily summary from fixed rules only, so it never uses an AI.
-
-With a Claude API key instead (**Settings → Claude API key**, a regular key, not the Admin key), it uses Claude Opus 5.5 and each response's tokens are recorded under the built-in **Assistant** tool. If you also connect the Claude API (Admin key) integration, your real spend appears there, and the assistant's tokens are left out of the totals so they aren't counted twice. Web search is available with an API key only, is off by default, and is billed on top of tokens.
-
-## Cloud Runner (your app in Google AI Studio)
-
-Automations and background tasks run while Meridian is open. For work that should keep going while your computer is off, build **Meridian Cloud Runner** in your own Google AI Studio and connect it here:
-
-- **The runner** is a small web app in your AI Studio. You sign in with Google and give it Gemini jobs; each runs on its server and keeps its result, any error and its token counts. The first Google account to sign in becomes its owner, and only the owner and the people they add can run jobs, so publishing it doesn't let anyone else spend your Gemini quota.
-- **Connecting it, by signing in:** in Meridian, **Settings → Cloud sync**, enter your runner's address (as your browser shows it, like `your-runner.ai.studio`) and choose **Sign in with Google**. Your browser opens the runner; sign in there with Google and click **Allow**. The runner sends the browser back to Meridian's own address (127.0.0.1) with a one-time code, and Meridian swaps the code for an access key directly with the runner, proving with a secret only it holds (PKCE) that it started the sign-in. You never see or copy the key, and the runner lists it under **Connect Meridian**, labelled with the computer's name, where you can revoke it. The runner only sends codes to this computer's own address, and a code works once, within five minutes. Signing in again (when a key was revoked, say) gives the same connection a new key.
-- **Connecting it with an access key:** in the runner, open **Connect Meridian** and create an access key (shown once; the runner keeps only a scrambled copy). In Meridian, **Connect a tool → Cloud Runner (AI Studio)** and paste the feed URL, a space, then the key.
-- **What you see here:** its jobs on Tasks (status, result and errors), with an alert when one fails, the map and Usage & Costs (Gemini's token counts per day and model), at each sync of API tools. The first sync brings in earlier jobs quietly, without an alert for each.
-- **What's shared:** Meridian sends the runner only the access key over HTTPS (and, when you sign in, the one-time code and this computer's name), and only reads. It can't start, stop or change jobs there. Revoke the key in the runner to cut Meridian off. With cloud sync on (below), it also sends encrypted copies of your data.
-
-### Cloud sync
-
-**Settings → Cloud sync** keeps an encrypted copy of your data in the runner, so another computer can pick up where this one left off:
-
-- **What's in a copy:** what a backup file holds: tools, tasks and their results, conversations, alerts, automations and settings. Never your password, API keys or ingest tokens.
-- **Encrypted here:** each copy is compressed and encrypted on this computer with AES-256-GCM, using a key made from your passphrase with scrypt. The passphrase never leaves this computer and isn't stored; Meridian keeps the key made from it, encrypted like your API keys. The runner stores data it can't read, in your own Google Cloud project, and keeps the newest five copies.
-- **While Meridian is closed:** nothing runs once its window closes, so backups wait. With cloud sync on, the card offers **Keep running in the tray** (and starting at sign-in), so copies keep going up.
-- **Turning it on:** connect the Cloud Runner first (signing in is enough, see above), then choose a passphrase (at least 10 characters). It uses the connection's access key, so there's nothing else to paste. The first copy goes up straight away; after that Meridian checks once an hour and uploads a new copy only when something changed. **Back up now** uploads one at any time.
-- **On another computer:** install Meridian and create its account; the welcome screen links to **Bring it here from your Cloud Runner**. In **Settings → Cloud sync**, enter your runner's address, choose **Sign in with Google** and click **Allow** in the browser. Meridian connects and lists the copies; pick one, and enter its passphrase and your Meridian password. The restore keeps that computer's Cloud Runner connection, and turns on cloud sync with the same passphrase unless you untick it.
-- **Forgot the passphrase?** It can't be recovered, and nobody can open the copies without it. Turn cloud sync off and on again with a new passphrase; new copies use it.
-- **Deleting copies:** **Copies in the cloud → Delete all** in Meridian, or **Meridian backups** in the runner. Turning cloud sync off stops uploads and forgets the key; copies already in the cloud stay until you delete them. A file restore keeps the Cloud Runner connection while cloud sync is on, so syncing carries on.
-- **Cost:** the runner stores copies in Firestore in your own Google Cloud project. With billing off there, Google can't charge for it; if storage ever ran past the free quota, uploads would fail with a message rather than cost anything.
-
-## Task ETAs and the watcher
-
-For every running task, the app works out an expected finish and says what it's based on:
-
-1. **Reported:** the task sent an `eta`.
-2. **From its progress:** a line fitted through its recent `progress` reports, extended to 100%.
-3. **From earlier runs:** the usual length of finished runs with the same name on the same tool.
-
-If none of these is available, the app shows "No finish estimate yet" rather than a guess. Every minute it also checks for two kinds of problems and raises an alert for each one (both can be switched off in Settings):
-
-- **Stalled:** a task that reports progress regularly has gone quiet for much longer than usual.
-- **Overdue:** a task is well past its expected finish.
+- Changes require the session cookie plus an `x-acc-request` header, which blocks cross-site requests.
+- The ingest endpoint takes only its own bearer token, compared by hash. The MCP bridge endpoint takes only the random token of a run in progress, and stops working when the run ends.
+- Content Security Policy allows scripts only from the app itself. All reported text is escaped before display.
+- The server listens on localhost by default. Before exposing it beyond your machine, put it behind HTTPS. Listening on this computer only, it also answers only requests addressed to `127.0.0.1` or `localhost`, so a web page that points its own domain at your computer (DNS rebinding) is turned away.
+- Passwords are stored as salted scrypt hashes; sign-in is rate-limited per address and per account; session cookies are HttpOnly and SameSite=Strict (and Secure over HTTPS). Changing the password, turning off two-step verification, unlinking Google and erasing all data each ask for the password again.
+- Responses carry `Permissions-Policy` (no camera, microphone or location), `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy: same-origin`, and API responses aren't cached.
+- The interface makes no requests to other sites: fonts and the chart library ship with the app.
+- Git tasks: the AI apps' own permission rules allow git and nothing else, and refuse `git reset`, `git clean` and history rewrites; they match command names, not flags. The push check is a git hook set through the environment of that one run (`GIT_CONFIG_COUNT` → `core.hooksPath`, `server/local/git-guard.js`), so nothing in your repository or git settings changes. These limits stop mistakes, not a determined program: `git push --no-verify` skips hooks, so the task's instructions forbid it and Claude Code refuses it up front, but GitHub Copilot's rules can't tell it apart from a normal push.
+- Prompt injection: text from other programs (task results, session titles, files) can try to steer an AI. Beyond telling the AIs to treat it as data, the riskiest action is blocked in code: the chat can start a task in a folder (which can change files or run git) only for a folder path you typed in that conversation yourself. Tested live with a planted "force-push this repository" instruction: nothing started.
+- AI apps are started without a shell (prompts can't become commands) and without Meridian's own settings in their environment (`ACC_*`, such as `ACC_MASTER_KEY`). The app's functions reach them through a per-run bridge with a random token that stops working when the run ends.
+- AI apps run as your Windows user, so whatever their own rules allow them to read, they can read; Meridian limits each run to the access the task needs (none, read, edit, or git) in the folder you chose. Keep API keys in Meridian (encrypted at rest) rather than in plain files in folders you give to AI tasks.
+- Restoring a backup replaces everything, so it asks for your password again, like erasing.
+- **What a task changed** is worked out by reading files, never by running git or anything else in the folder, so a repository's own settings (hooks, filters, `fsmonitor`) can't make Meridian run a program. Links and junctions are never followed out of the folder, and only the files' differences are kept, on this computer.
+- **Put back** writes only files it recorded for that task, only inside the task's folder, and only when each file is still exactly as the task left it. Recorded paths that could lead out of the folder (`..`, links, junctions, drive or stream names) or into `.git` are refused, and a backup can't supply what Put back writes.
+- Task names, errors and results that come from other tools are passed to Claude as data, and its instructions say to treat them that way. Background tasks get only read access plus progress reporting, so text inside a reported task can't make one change your settings.
 
 ## Run it as a server
 
@@ -465,24 +494,6 @@ Add a module in `server/adapters/` and list it in `server/adapters/index.js`. Th
 - `test/fixtures/fake-claude.mjs`: a stand-in for the Claude Code CLI that the tests run the whole sign-in path against, MCP bridge included.
 - `server/state.js`: builds the single payload the UI renders. `server/demo.js` returns sample data in the same shape, flagged `demo: true`.
 - `public/`: the frontend, plain JavaScript with Chart.js. Desktop gets an editor-style workbench (icon bar, explorer, tabs, status bar, command palette, chat panel); phones get a bottom tab bar.
-
-## Security notes
-
-- Changes require the session cookie plus an `x-acc-request` header, which blocks cross-site requests.
-- The ingest endpoint takes only its own bearer token, compared by hash. The MCP bridge endpoint takes only the random token of a run in progress, and stops working when the run ends.
-- Content Security Policy allows scripts only from the app itself. All reported text is escaped before display.
-- The server listens on localhost by default. Before exposing it beyond your machine, put it behind HTTPS. Listening on this computer only, it also answers only requests addressed to `127.0.0.1` or `localhost`, so a web page that points its own domain at your computer (DNS rebinding) is turned away.
-- Passwords are stored as salted scrypt hashes; sign-in is rate-limited per address and per account; session cookies are HttpOnly and SameSite=Strict (and Secure over HTTPS). Changing the password, turning off two-step verification, unlinking Google and erasing all data each ask for the password again.
-- Responses carry `Permissions-Policy` (no camera, microphone or location), `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy: same-origin`, and API responses aren't cached.
-- The interface makes no requests to other sites: fonts and the chart library ship with the app.
-- Git tasks: the AI apps' own permission rules allow git and nothing else, and refuse `git reset`, `git clean` and history rewrites; they match command names, not flags. The push check is a git hook set through the environment of that one run (`GIT_CONFIG_COUNT` → `core.hooksPath`, `server/local/git-guard.js`), so nothing in your repository or git settings changes. These limits stop mistakes, not a determined program: `git push --no-verify` skips hooks, so the task's instructions forbid it and Claude Code refuses it up front, but GitHub Copilot's rules can't tell it apart from a normal push.
-- Prompt injection: text from other programs (task results, session titles, files) can try to steer an AI. Beyond telling the AIs to treat it as data, the riskiest action is blocked in code: the chat can start a task in a folder (which can change files or run git) only for a folder path you typed in that conversation yourself. Tested live with a planted "force-push this repository" instruction: nothing started.
-- AI apps are started without a shell (prompts can't become commands) and without Meridian's own settings in their environment (`ACC_*`, such as `ACC_MASTER_KEY`). The app's functions reach them through a per-run bridge with a random token that stops working when the run ends.
-- AI apps run as your Windows user, so whatever their own rules allow them to read, they can read; Meridian limits each run to the access the task needs (none, read, edit, or git) in the folder you chose. Keep API keys in Meridian (encrypted at rest) rather than in plain files in folders you give to AI tasks.
-- Restoring a backup replaces everything, so it asks for your password again, like erasing.
-- **What a task changed** is worked out by reading files, never by running git or anything else in the folder, so a repository's own settings (hooks, filters, `fsmonitor`) can't make Meridian run a program. Links and junctions are never followed out of the folder, and only the files' differences are kept, on this computer.
-- **Put back** writes only files it recorded for that task, only inside the task's folder, and only when each file is still exactly as the task left it. Recorded paths that could lead out of the folder (`..`, links, junctions, drive or stream names) or into `.git` are refused, and a backup can't supply what Put back writes.
-- Task names, errors and results that come from other tools are passed to Claude as data, and its instructions say to treat them that way. Background tasks get only read access plus progress reporting, so text inside a reported task can't make one change your settings.
 
 ## License
 
