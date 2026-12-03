@@ -17,6 +17,7 @@ import { dashboardSnapshot } from './assistant.js';
 import { randomToken } from './crypto.js';
 import { cancelTeamTask, cleanFolder, previousContext, retryTeamTask, startTeamTask } from './team.js';
 import { forgetChanges, recordChanges, trackChanges } from './changes.js';
+import { claimFolder, folderBusy, folderHolder, onFolderFree, releaseFolder } from './folders.js';
 import { HttpError, nowIso } from './util.js';
 
 const MAX_PARALLEL = 2;
@@ -118,12 +119,32 @@ export function startClaudeTask({ name, instructions, engine: engineId, previous
   return taskRow(id);
 }
 
+const folderOfTask = (id) => {
+  const t = taskRow(id);
+  return t ? readWork(t).folder : null;
+};
+
+/**
+ * Starts queued tasks while there's room. A task in a folder waits while other work (an assistant task or an AI team)
+ * is running in that folder, and the others go ahead of it meanwhile. Each waiting task says why it waits.
+ */
 function pump() {
-  while (active.size < MAX_PARALLEL && queue.length) {
-    const id = queue.shift();
-    execute(id).catch((err) => console.error('[acc] task runner:', err));
+  while (active.size < MAX_PARALLEL) {
+    const i = queue.findIndex((id) => !folderBusy(folderOfTask(id)));
+    if (i < 0) break;
+    const [id] = queue.splice(i, 1);
+    // The folder is held for this run and freed when it ends, however it ends (even if the task was deleted meanwhile).
+    const hold = claimFolder(folderOfTask(id), id);
+    execute(id).catch((err) => console.error('[acc] task runner:', err)).finally(() => releaseFolder(hold));
+  }
+  for (const id of queue) {
+    const holder = folderHolder(folderOfTask(id));
+    const by = holder != null ? db.prepare('SELECT name FROM tasks WHERE id = ?').get(holder)?.name : null;
+    const step = holder != null ? `Waiting for “${by ?? 'another task'}” to finish in this folder` : `Waiting: ${active.size} assistant tasks are running`;
+    if (db.prepare('SELECT step FROM tasks WHERE id = ?').get(id)?.step !== step) db.prepare('UPDATE tasks SET step = ?, updated_at = ? WHERE id = ?').run(step, nowIso(), id);
   }
 }
+onFolderFree(pump);
 
 async function execute(id) {
   const ctrl = new AbortController();
@@ -247,10 +268,13 @@ export function cancelClaudeTask(id) {
   throw new ToolInputError(`“${t.name}” is not running.`);
 }
 
-/** Runs a finished task again: the same way, or (an assistant task only) with the AI you pick this time. */
-export function retryClaudeTask(id, { engine } = {}) {
+/**
+ * Runs a finished task again: the same way, or (an assistant task only) with the AI you pick this time. An AI team
+ * that stopped partway can `resume`: keep the steps it finished and pick up from the one that stopped.
+ */
+export function retryClaudeTask(id, { engine, resume = false } = {}) {
   const t = ownTask(id);
-  if (t.runner === 'team') return viaTeam(retryTeamTask, id);
+  if (t.runner === 'team') return viaTeam((x) => retryTeamTask(x, { resume }), id);
   if (t.status === 'running' || t.status === 'queued') throw new ToolInputError(`“${t.name}” is still ${t.status}.`);
   let next;
   try {
@@ -317,9 +341,10 @@ const RESULT_CONTEXT_LIMIT = 24_000;
 
 /**
  * Continues a finished task with a new instruction. The new task gets the earlier one's request and result, and runs
- * the same way: an assistant task, an AI team (in the same folder) or Ask all.
+ * the same way: an assistant task, an AI team (in the same folder) or Ask all. After Ask all you can instead go on with
+ * one of the AIs that answered (`engine`): an assistant task with that AI, building on its own answer.
  */
-export function followUpTask(id, text) {
+export function followUpTask(id, text, { engine = null } = {}) {
   const t = ownTask(id);
   if (typeof text !== 'string' || !text.trim() || text.length > 2000) throw new HttpError(400, 'Write what to do next, up to 2,000 characters.');
   if (t.status !== 'completed' && t.status !== 'failed') throw new HttpError(400, `“${t.name}” is still ${t.status}. Follow up when it finishes.`);
@@ -340,6 +365,14 @@ export function followUpTask(id, text) {
   const kind = classify(text).category;
   const same = !team && t.status === 'completed' && (getSettings().assistant_engine ?? 'auto') === 'auto' && (kind === 'quick' || kind === 'general')
     && listEngines().some((e) => e.id === t.runner && e.ready) ? t.runner : undefined;
+  if (engine && team && detail.mode === 'compare') {
+    // Going on with one AI from Ask all: its own answer is what it builds on.
+    const own = detail.stages?.find((s) => s.key === `answer-${engine}` && s.status === 'done' && s.output);
+    if (!own) throw new HttpError(400, 'Pick one of the AIs that answered.');
+    const mine = own.output.length > RESULT_CONTEXT_LIMIT ? `${own.output.slice(0, RESULT_CONTEXT_LIMIT)}\n\n[…the rest is left out for length]` : own.output;
+    const next = startClaudeTask({ name, instructions: text.trim(), previous: { ...previous, name: `${t.name} (${own.engine_label}’s answer)`.slice(0, 80), result: mine }, engine });
+    return { ok: true, task_id: next.id, status: next.status, kind: 'task', runner: next.runner };
+  }
   const next = team
     ? startTeamTask({ goal: text.trim(), folder: detail.folder ?? null, mode: detail.mode ?? 'team', name, previous })
     : startClaudeTask({ name, instructions: text.trim(), previous, folder: readWork(t).folder, engine: same });

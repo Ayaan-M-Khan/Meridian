@@ -80,6 +80,25 @@ function addRow(rows, day, model, u) {
 /** Runs started by Meridian itself (any copy of it), which aren't your sessions. */
 const appRun = (cwd) => typeof cwd === 'string' && /[\\/](assistant-workspace|bridge[\\/]run-[^\\/]+)[\\/]?$/i.test(cwd);
 
+/**
+ * Runs Meridian started also begin with one of its own prompts: an AI team step, an Ask all answer or merge, a
+ * background task, the daily summary. A run in one of your folders that the copy which started it didn't record
+ * (a test copy, say) is still recognised this way, wherever it ran, instead of showing up as a session named after
+ * Meridian's instructions. Matched on the session's title (its first message, spaces collapsed).
+ */
+const OWN_PROMPTS = [
+  /^You are carrying out a background task for the person who uses Meridian/,
+  /^You are the (Planner|Builder|Reviewer|Debugger) in an AI team working for one person through Meridian/,
+  /^You are one of several AIs answering the same request for one person/,
+  /^Several AIs answered the same request for one person/,
+  /^Goal from the person: /,
+  /^Request from the person: /,
+  /^Task: .{1,80} Instructions: /,
+  /^Dashboard snapshot \(read-only\): /,
+  /^Current state: \{/,
+];
+export const meridianPrompt = (title) => typeof title === 'string' && OWN_PROMPTS.some((re) => re.test(title));
+
 const under = (child, parent) => {
   if (!child || !parent) return false;
   const rel = path.relative(path.resolve(parent), path.resolve(child));
@@ -167,7 +186,7 @@ export function readClaudeCode({ since, workspace, ownRuns = [] } = {}) {
       if (u.day >= sinceDay) addRow(rows, u.day, u.model, u);
     }
     const s = p.session;
-    if (s && !sessions.has(s.id) && !under(s.cwd, workspace) && !appRun(s.cwd) && !ownFolderRun(ownRuns, sameFolder(s.cwd), s.first)) {
+    if (s && !sessions.has(s.id) && !under(s.cwd, workspace) && !appRun(s.cwd) && !meridianPrompt(s.prompt) && !ownFolderRun(ownRuns, sameFolder(s.cwd), s.first)) {
       // A session can start in one folder and be moved to another (the Claude desktop app does this): Claude Code then
       // files it under the folder it moved to, and only finds it again from there. That's the folder that counts, for
       // the project and for Resume; when none of the folders it ran in is the one it's filed under, it can't be resumed.
@@ -275,7 +294,7 @@ export function readCodex({ since, workspace, ownRuns = [] } = {}) {
     if (p.limits && (!limits || (p.limitsAt ?? '') > (limits.observed_at ?? ''))) limits = p.limits;
     const s = p.session;
     const id = s.id ?? path.basename(f.path, '.jsonl');
-    if (!sessions.has(id) && !under(s.cwd, workspace) && !appRun(s.cwd) && !ownFolderRun(ownRuns, sameFolder(s.cwd), s.first)) {
+    if (!sessions.has(id) && !under(s.cwd, workspace) && !appRun(s.cwd) && !meridianPrompt(s.prompt) && !ownFolderRun(ownRuns, sameFolder(s.cwd), s.first)) {
       sessions.set(id, {
         id,
         name: s.prompt ?? 'Codex session',
@@ -351,7 +370,7 @@ export function readCopilot({ since, workspace, ownRuns = [] } = {}) {
       if (u.day >= sinceDay) addRow(rows, u.day, u.model, u);
     }
     const s = p.session;
-    if (!sessions.has(s.id) && s.first && !under(s.cwd, workspace) && !appRun(s.cwd) && !ownFolderRun(ownRuns, sameFolder(s.cwd), s.first)) {
+    if (!sessions.has(s.id) && s.first && !under(s.cwd, workspace) && !appRun(s.cwd) && !meridianPrompt(s.prompt) && !ownFolderRun(ownRuns, sameFolder(s.cwd), s.first)) {
       sessions.set(s.id, {
         id: s.id,
         name: s.prompt ?? 'GitHub Copilot session',
@@ -459,7 +478,7 @@ export function readGemini({ since, workspace, ownRuns = [] } = {}) {
     }
     const s = p.session;
     const root = geminiProjectRoot(f);
-    const own = (!ownHash || s.projectHash !== ownHash) && !under(root, workspace) && !appRun(root)
+    const own = (!ownHash || s.projectHash !== ownHash) && !under(root, workspace) && !appRun(root) && !meridianPrompt(s.prompt)
       && !ownFolderRun(ownRuns, (folder) => s.projectHash === projectHash(folder) || sameFolder(root)(folder), s.first);
     if (!sessions.has(s.id) && own) {
       sessions.set(s.id, {

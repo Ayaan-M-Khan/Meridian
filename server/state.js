@@ -2,7 +2,7 @@ import { db, getSettings, getRaw } from './db.js';
 import { adapters } from './adapters/index.js';
 import { estimate, pastDurations, progressHistory } from './eta.js';
 import { listEngines } from './engine-list.js';
-import { ROLES, lineupView, recentFolders, teamView } from './team.js';
+import { ROLES, lineupView, recentFolders, resumePoint, teamView } from './team.js';
 import { CATEGORIES } from './router.js';
 import { listAutomations } from './automations.js';
 import { updateView } from './updates.js';
@@ -68,6 +68,8 @@ export function taskViewOf(t, history, durations, adapterOf, now = new Date()) {
     runner: builtin ? t.runner ?? 'claude-api' : null,
     runner_label: !builtin ? null : t.runner === 'team' ? (team?.mode === 'compare' ? 'Ask all' : 'AI team') : adapters[t.runner]?.engine?.label ?? 'Claude API',
     team,
+    // An AI team that stopped partway: the step a new attempt would pick up from, keeping the ones before it.
+    resume_from: t.kind === 'team' && t.status === 'failed' ? resumePoint(t) : null,
     follows: prev?.task_id ? { id: prev.task_id, name: prev.name } : null,
     folder: team?.folder ?? detail?.folder ?? sessionDetail?.folder ?? null,
     // Sessions: whether Resume can be offered (its app, ID and folder are known; the folder is checked on click).

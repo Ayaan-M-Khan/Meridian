@@ -25,7 +25,7 @@ const { buildState } = await import('../server/state.js');
 const { startServer } = await import('../server/app.js');
 const { createThread, sendMessage, threadView } = await import('../server/assistant.js');
 const { startClaudeTask } = await import('../server/runner.js');
-const { startTeamTask, teamLineup, verdictOf } = await import('../server/team.js');
+const { startTeamTask, teamLineup, verdictOf, setTeamTestHooks, straggleWait } = await import('../server/team.js');
 const { setClaudeClientForTests } = await import('../server/claude.js');
 const { copilotCli, cursorCli, geminiCli, antigravityCli } = await import('../server/adapters/local.js');
 const { readCopilot } = await import('../server/local/logs.js');
@@ -1261,4 +1261,173 @@ test('AI apps never get Meridian’s own settings (encryption key, data folder) 
   } finally {
     delete process.env.ACC_FAKE_SECRET;
   }
+});
+
+// ── Combined tasks: side by side, slow answers, picking up, going on with one AI ──
+const roleOf = (system) => /You are the (\w+) in an AI team/.exec(system)?.[1]?.toLowerCase() ?? (/Several AIs answered/.test(system) ? 'merge' : 'answer');
+const statusOf = (id) => db.prepare('SELECT status, step FROM tasks WHERE id = ?').get(id);
+const doneOrFailed = (id, ms = 20_000) => waitFor(() => {
+  const row = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
+  return row.status === 'completed' || row.status === 'failed' ? row : null;
+}, ms);
+
+test('combined tasks run side by side, but never two in the same folder', async () => {
+  const project = path.join(tmp, 'side-by-side');
+  fs.mkdirSync(project, { recursive: true });
+  let open;
+  const gate = new Promise((r) => (open = r));
+  const inFolder = []; // stages running in the folder right now, to catch two at once
+  let most = 0;
+  setTeamTestHooks({
+    async runStage(engine, { system, folder }) {
+      const role = roleOf(system);
+      if (folder) {
+        inFolder.push(role);
+        most = Math.max(most, inFolder.length);
+        if (role === 'planner' && !open.used) {
+          open.used = true;
+          await gate; // the first team task holds the folder until the test lets it go
+        } else await new Promise((r) => setTimeout(r, 20));
+        inFolder.pop();
+      }
+      return role === 'reviewer' ? 'VERDICT: APPROVE' : role === 'merge' ? 'Combined.' : `${role} by ${engine}`;
+    },
+  });
+  try {
+    const a = startTeamTask({ goal: 'Build the first page', folder: project });
+    await waitFor(() => statusOf(a.id).status === 'running');
+    // Ask all needs no folder, so it doesn't wait for the team task.
+    const b = startTeamTask({ goal: 'Name two colours', mode: 'compare' });
+    assert.equal((await doneOrFailed(b.id)).status, 'completed', 'Ask all finished while the team task was still working');
+    // A second team task in the same folder waits, and says what for; so does an assistant task there.
+    const c = startTeamTask({ goal: 'Build the second page', folder: project });
+    process.env.FAKE_CLAUDE_PLAN = JSON.stringify({ calls: [], text: 'Edited.' });
+    const d = startClaudeTask({ name: 'Tidy the folder', instructions: 'Tidy it up.', folder: project, engine: 'claude-code' });
+    await waitFor(() => /Waiting for “Build the first page” to finish in this folder/.test(statusOf(c.id).step ?? '')
+      && /Waiting for “Build the first page” to finish in this folder/.test(statusOf(d.id).step ?? ''));
+    assert.equal(statusOf(c.id).status, 'queued');
+    assert.equal(statusOf(d.id).status, 'queued');
+    open();
+    for (const id of [a.id, c.id, d.id]) assert.equal((await doneOrFailed(id)).status, 'completed', `task ${id}`);
+    assert.equal(most, 1, 'never two stages working in the folder at once');
+    // Their runs in the folder didn't overlap either.
+    const spans = [a.id, c.id, d.id].map((id) => db.prepare('SELECT started_at, finished_at FROM tasks WHERE id = ?').get(id)).sort((x, y) => x.started_at.localeCompare(y.started_at));
+    for (let i = 1; i < spans.length; i++) assert.ok(spans[i].started_at >= spans[i - 1].finished_at, 'one after the other in the folder');
+  } finally {
+    setTeamTestHooks(null);
+  }
+});
+
+test('Ask all combines the answers it has once a slow AI is still going well after the others', async () => {
+  assert.equal(straggleWait(5_000), 60_000, 'at least a minute');
+  assert.equal(straggleWait(150_000), 150_000, 'as long again as the first two took');
+  const ready = (id, label) => ({ id, label, ready: true, kind: 'cli' });
+  setTeamTestHooks({
+    engines: [ready('claude-code', 'Claude Code'), ready('codex', 'Codex'), ready('claude-api', 'Claude API')],
+    minGraceMs: 150,
+    runStage(engine, { system, signal }) {
+      if (roleOf(system) === 'merge') return Promise.resolve('The combined answer.');
+      if (engine === 'codex') {
+        // Never answers on its own: only stops when Meridian gives up on it.
+        return new Promise((_, reject) => signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))));
+      }
+      return new Promise((r) => setTimeout(() => r(`${engine}’s answer`), 30));
+    },
+  });
+  try {
+    const t = startTeamTask({ goal: 'Three ideas for a team lunch', mode: 'compare' });
+    const done = await doneOrFailed(t.id, 10_000);
+    assert.equal(done.status, 'completed', done.error ?? '');
+    const d = JSON.parse(done.detail);
+    const codex = d.stages.find((s) => s.key === 'answer-codex');
+    assert.equal(codex.status, 'skipped');
+    assert.match(codex.note, /combined without it/);
+    assert.equal(d.stages.find((s) => s.key === 'merge').status, 'done');
+    assert.match(done.result, /^The combined answer\./);
+    assert.match(done.result, /#### Codex\n\n_Left out: Still answering/);
+
+    // Going on with one of the AIs that answered: an assistant task with that AI, building on its own answer.
+    const { followUpTask } = await import('../server/runner.js');
+    process.env.FAKE_CLAUDE_PLAN = JSON.stringify({ calls: [], text: 'More ideas.' });
+    const next = followUpTask(t.id, 'Give me two more like your first one', { engine: 'claude-code' });
+    assert.equal(next.kind, 'task');
+    assert.equal(next.runner, 'claude-code');
+    const prev = JSON.parse(db.prepare('SELECT detail FROM tasks WHERE id = ?').get(next.task_id).detail).previous;
+    assert.equal(prev.result, 'claude-code’s answer', 'it builds on its own answer, not the combined one');
+    assert.equal((await doneOrFailed(next.task_id)).status, 'completed');
+    assert.throws(() => followUpTask(t.id, 'Go on', { engine: 'codex' }), /AIs that answered/, 'not one that was left out');
+  } finally {
+    setTeamTestHooks(null);
+  }
+});
+
+test('an AI team that stopped partway picks up where it stopped, keeping the steps it finished', async () => {
+  const { retryClaudeTask } = await import('../server/runner.js');
+  const calls = [];
+  let reviewWorks = false;
+  setTeamTestHooks({
+    async runStage(engine, { system }) {
+      const role = roleOf(system);
+      calls.push(role);
+      if (role === 'reviewer') {
+        if (!reviewWorks) throw new Error('Timed out after 20 minutes.');
+        return 'VERDICT: APPROVE';
+      }
+      return role === 'builder' ? 'The finished page.' : `${role} notes`;
+    },
+  });
+  try {
+    const t = startTeamTask({ goal: 'Write a landing page' });
+    const failed = await doneOrFailed(t.id);
+    assert.equal(failed.status, 'failed');
+    assert.match(failed.error, /Review .* failed/);
+    assert.deepEqual(buildState().tasks.find((x) => x.id === t.id).resume_from, { from: 'Review', kept: ['Plan', 'Build'] });
+
+    reviewWorks = true;
+    calls.length = 0;
+    const again = retryClaudeTask(t.id, { resume: true });
+    assert.deepEqual(again.kept, ['Plan', 'Build']);
+    const done = await doneOrFailed(again.task_id);
+    assert.equal(done.status, 'completed', done.error ?? '');
+    assert.deepEqual(calls, ['reviewer'], 'the plan and the build weren’t run again');
+    assert.match(done.result, /^The finished page\./);
+    const d = JSON.parse(done.detail);
+    assert.equal(d.resumed_from, t.id);
+    assert.deepEqual(d.stages.filter((s) => s.kept).map((s) => `${s.key}:${s.note}`), ['plan:Kept from the earlier attempt.', 'build:Kept from the earlier attempt.']);
+    assert.equal(buildState().tasks.find((x) => x.id === again.task_id).resume_from, null, 'a finished task has nothing to pick up');
+
+    // Starting over runs every step.
+    calls.length = 0;
+    const fresh = retryClaudeTask(t.id);
+    await doneOrFailed(fresh.task_id);
+    assert.deepEqual(calls, ['planner', 'builder', 'reviewer']);
+  } finally {
+    setTeamTestHooks(null);
+  }
+});
+
+test('runs an app did for Meridian are never listed as your sessions, wherever they ran', async () => {
+  const { meridianPrompt, claudeProjectDir } = await import('../server/local/logs.js');
+  for (const t of [
+    'You are the Planner in an AI team working for one person through Meridian. Several AIs share the work…',
+    'You are carrying out a background task for the person who uses Meridian, a dashboard that tracks…',
+    'You are one of several AIs answering the same request for one person through Meridian. Each…',
+    'Goal from the person: Fix the bug in add.js so add(2, 3) returns 5.',
+    'Request from the person: In one sentence, what is a hash function?',
+    'Task: Weekly report Instructions: Summarize last week’s usage.',
+    'Current state: {"tools":[]}',
+  ]) assert.ok(meridianPrompt(t), t);
+  for (const t of ['Fix the checkout bug', 'Goal: ship the release by Friday', 'Task list for today', 'You are a helpful reviewer', 'Explain the payment flow']) assert.ok(!meridianPrompt(t), t);
+
+  // A team step a test copy ran in one of your folders, which this copy has no record of: not a session of yours.
+  const day = new Date().toISOString().slice(0, 10);
+  const ts = `${day}T10:00:00.000Z`;
+  const folder = path.join(tmp, 'someone-elses-run');
+  write(path.join(tmp, 'claude', 'projects', claudeProjectDir(folder), 's-team.jsonl'), [
+    { type: 'user', sessionId: 's-team', timestamp: ts, cwd: folder, message: { role: 'user', content: 'Goal from the person:\nFix the bug in add.js so add(2, 3) returns 5.' } },
+    { type: 'assistant', sessionId: 's-team', requestId: 'r-team', timestamp: ts, cwd: folder, message: { id: 'm-team', model: 'claude-opus-5-5', usage: { input_tokens: 5, output_tokens: 5 } } },
+  ]);
+  const r = readClaudeCode({ since: new Date(Date.now() - 86_400_000), workspace: path.join(tmp, 'data', 'assistant-workspace') });
+  assert.ok(!r.sessions.some((s) => s.id === 's-team'), 'not listed as a session');
+  assert.ok(r.rows.some((x) => x.requests > 0), 'its tokens still count toward Claude Code’s usage');
 });

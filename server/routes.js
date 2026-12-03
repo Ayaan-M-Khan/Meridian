@@ -511,15 +511,17 @@ export function apiRoutes(app) {
     const engine = req.body?.engine ?? null;
     if (engine != null && !ENGINE_CHOICES.includes(engine)) throw new HttpError(400, 'Choose one of the listed AIs.');
     try {
-      res.json(retryClaudeTask(Number(req.params.id), { engine }));
+      res.json(retryClaudeTask(Number(req.params.id), { engine, resume: req.body?.resume === true }));
     } catch (err) {
       if (err instanceof ToolInputError) throw new HttpError(400, err.message);
       throw err;
     }
   });
   app.post('/api/tasks/:id/follow-up', (req, res) => {
+    const engine = req.body?.engine ?? null;
+    if (engine != null && (engine === 'auto' || !ENGINE_CHOICES.includes(engine))) throw new HttpError(400, 'Choose one of the AIs that answered.');
     try {
-      res.status(201).json(followUpTask(Number(req.params.id), req.body?.text));
+      res.status(201).json(followUpTask(Number(req.params.id), req.body?.text, { engine }));
     } catch (err) {
       if (err instanceof ToolInputError) throw new HttpError(400, err.message);
       throw err;

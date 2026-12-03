@@ -26,6 +26,7 @@ import { runCliEngine } from './engines.js';
 import { assistantIntegration, claudeClient, claudeErrorMessage, isAbort, recordUsage, MODEL } from './claude.js';
 import { randomToken } from './crypto.js';
 import { forgetChanges, recordChanges, trackChanges } from './changes.js';
+import { claimFolder, folderBusy, folderHolder, onFolderFree, releaseFolder } from './folders.js';
 import { HttpError, nowIso } from './util.js';
 
 export const ROLES = {
@@ -62,8 +63,16 @@ const STAGES = [
 
 const STAGE_TIMEOUT_MS = 20 * 60_000;
 const OUTPUT_LIMIT = 30_000;
+// AI team and Ask all tasks run side by side, up to this many at once, but never two in the same folder (folders.js).
+const MAX_TEAM = 3;
+// Ask all: once two AIs have answered, the others get as long again as that took, but at least this long.
+const MIN_GRACE_MS = 60_000;
 const active = new Map(); // task id -> AbortController
 const queue = [];
+
+// Tests replace how a stage runs and which AIs answer, to try timing and failures without real AI apps.
+let hooks = {};
+export const setTeamTestHooks = (h) => (hooks = h ?? {});
 
 /**
  * Who does each role right now. With a folder, every role needs an app on this computer, because the Claude API
@@ -206,7 +215,7 @@ const MAX_COMPARE = 6;
  * mode 'team' splits the work by role; mode 'compare' ("Ask all") has every ready AI answer the same request on its
  * own, then the builder combines the answers into one.
  */
-export function startTeamTask({ goal, folder, mode = 'team', name: givenName = null, previous = null }) {
+export function startTeamTask({ goal, folder, mode = 'team', name: givenName = null, previous = null, keep = [], resumedFrom = null }) {
   if (typeof goal !== 'string' || !goal.trim()) throw new HttpError(400, 'Describe what the team should do.');
   if (goal.length > 4000) throw new HttpError(400, 'Keep the goal under 4,000 characters.');
   if (!['team', 'compare'].includes(mode)) throw new HttpError(400, 'Choose how the AIs work together.');
@@ -223,7 +232,7 @@ export function startTeamTask({ goal, folder, mode = 'team', name: givenName = n
   if (!integ.enabled) throw new HttpError(409, 'The built-in assistant tool is turned off on the AI Tools page.');
   const text = goal.trim();
   const name = (givenName ?? text.split('\n')[0]).replace(/\s+/g, ' ').slice(0, 80);
-  const answering = listEngines().filter((e) => e.ready).slice(0, MAX_COMPARE);
+  const answering = (hooks.engines ?? listEngines()).filter((e) => e.ready).slice(0, MAX_COMPARE);
   const prev = previous?.result ? { task_id: previous.task_id ?? null, name: String(previous.name ?? '').slice(0, 80), request: previous.request ?? null, result: previous.result } : undefined;
   const detail = mode === 'compare'
     ? {
@@ -243,7 +252,14 @@ export function startTeamTask({ goal, folder, mode = 'team', name: givenName = n
         mode,
         previous: prev,
         lineup: Object.fromEntries(Object.entries(lineup).map(([r, e]) => [r, e.id])),
-        stages: STAGES.map((s) => ({ key: s.key, label: s.label, role: s.role, engine: lineup[s.role].id, engine_label: lineup[s.role].label, status: 'pending' })),
+        // Picking up an earlier attempt: the steps it finished are kept, with what they wrote, and aren't run again.
+        stages: STAGES.map((s) => {
+          const k = keep.find((x) => x.key === s.key);
+          return k
+            ? { key: s.key, label: s.label, role: s.role, engine: k.engine, engine_label: k.engine_label, status: 'done', kept: true, started_at: k.started_at, finished_at: k.finished_at, verdict: k.verdict, output: k.output, note: 'Kept from the earlier attempt.' }
+            : { key: s.key, label: s.label, role: s.role, engine: lineup[s.role].id, engine_label: lineup[s.role].label, status: 'pending' };
+        }),
+        ...(resumedFrom ? { resumed_from: resumedFrom } : {}),
       };
   const now = nowIso();
   const { lastInsertRowid } = db
@@ -266,12 +282,27 @@ export function startTeamTask({ goal, folder, mode = 'team', name: givenName = n
   return { ...taskRow(id), lineup: detail.lineup, mode };
 }
 
+/** The folder a team task works in, if any. */
+const folderOfTask = (id) => readDetail(taskRow(id) ?? {})?.folder ?? null;
+
+/** Starts queued tasks while there's room, each once its folder is free, and says on the rest why they wait. */
 function pump() {
-  while (active.size < 1 && queue.length) {
-    const id = queue.shift();
-    execute(id).catch((err) => console.error('[acc] team:', err));
+  while (active.size < MAX_TEAM) {
+    const i = queue.findIndex((id) => !folderBusy(folderOfTask(id)));
+    if (i < 0) break;
+    const [id] = queue.splice(i, 1);
+    // The folder is held for this run and freed when it ends, however it ends.
+    const hold = claimFolder(folderOfTask(id), id);
+    execute(id).catch((err) => console.error('[acc] team:', err)).finally(() => releaseFolder(hold));
+  }
+  for (const id of queue) {
+    const holder = folderHolder(folderOfTask(id));
+    const by = holder != null ? db.prepare('SELECT name FROM tasks WHERE id = ?').get(holder)?.name : null;
+    const step = holder != null ? `Waiting for “${by ?? 'another task'}” to finish in this folder` : `Waiting: ${active.size} AI team and Ask all tasks are running`;
+    if (db.prepare('SELECT step FROM tasks WHERE id = ?').get(id)?.step !== step) save(id, { step });
   }
 }
+onFolderFree(pump);
 
 // ── Prompts ────────────────────────────────────────────────────────────────
 const TEAM = (role, folder) =>
@@ -314,6 +345,7 @@ export function verdictOf(text) {
 }
 
 async function runStage(engineId, { system, prompt, access, folder, signal }) {
+  if (hooks.runStage) return hooks.runStage(engineId, { system, prompt, access, folder, signal });
   if (engineId !== 'claude-api') {
     const out = await runCliEngine(engineId, { system, prompt, access, folder, signal, timeoutMs: STAGE_TIMEOUT_MS });
     return out.text.trim();
@@ -344,6 +376,12 @@ async function execute(id) {
   const run = async (key, prompt) => {
     const def = STAGES.find((s) => s.key === key);
     const s = stage(key);
+    // Picked up from an earlier attempt: a step it finished is kept, not run again.
+    if (s.kept && s.status === 'done') {
+      save(id, { progress: def.to, detail: d });
+      recordProgress(id, def.to);
+      return s.output;
+    }
     Object.assign(s, { status: 'running', started_at: nowIso() });
     save(id, { progress: def.from, step: `${def.verb} · ${s.engine_label}`, detail: d });
     recordProgress(id, def.from);
@@ -418,27 +456,60 @@ const ANSWER_SYSTEM = `You are one of several AIs answering the same request for
 const MERGE_SYSTEM = `Several AIs answered the same request for one person, each on its own. Combine their answers into the single best answer: keep what is correct and useful from each, drop what is wrong or repeated, and where they disagree on something that matters, say which view you took and why in a sentence. Reply with the combined answer itself, ready to use, in plain text with simple Markdown. Don't describe the process beyond that.`;
 
 /** "Ask all": every answer runs at the same time, then the builder combines them. */
+/**
+ * How long Ask all still waits for the slower AIs once two have answered: as long again as those two took, and at
+ * least MIN_GRACE_MS. Then the answers it has are combined without the rest.
+ */
+export const straggleWait = (secondDoneAfterMs, minMs = MIN_GRACE_MS) => Math.max(secondDoneAfterMs, minMs);
+
 async function executeCompare(id, d, ctrl) {
   const answers = d.stages.filter((s) => s.key.startsWith('answer-'));
   const merge = d.stages.find((s) => s.key === 'merge');
   let finishedCount = 0;
+  // Each answer can be stopped on its own, so one slow AI doesn't hold up the others' combined answer.
+  const stops = new Map(answers.map((s) => [s.key, new AbortController()]));
+  const stopAll = () => {
+    for (const c of stops.values()) c.abort();
+  };
+  ctrl.signal.addEventListener('abort', stopAll, { once: true });
+  const begun = Date.now();
+  let answered = 0;
+  let cutoff = null;
   try {
     save(id, { step: `Asking ${answers.length} AI${answers.length === 1 ? '' : 's'}`, detail: d });
     await Promise.all(answers.map(async (s) => {
       Object.assign(s, { status: 'running', started_at: nowIso() });
       save(id, { detail: d });
       try {
-        const out = await runStage(s.engine, { system: ANSWER_SYSTEM, prompt: `Request from the person:\n\n${goalText(d)}`, access: 'none', folder: null, signal: ctrl.signal });
+        const out = await runStage(s.engine, { system: ANSWER_SYSTEM, prompt: `Request from the person:\n\n${goalText(d)}`, access: 'none', folder: null, signal: stops.get(s.key).signal });
         if (!out) throw new Error(`${s.engine_label} returned nothing.`);
         Object.assign(s, { status: 'done', finished_at: nowIso(), output: out.slice(0, OUTPUT_LIMIT) });
+        answered += 1;
+        if (answered === 2 && answers.some((x) => x.status === 'running')) {
+          const wait = straggleWait(Date.now() - begun, hooks.minGraceMs ?? MIN_GRACE_MS);
+          d.straggle_until = new Date(Date.now() + wait).toISOString();
+          cutoff = setTimeout(() => {
+            for (const x of answers) {
+              if (x.status !== 'running') continue;
+              x.left_out = true;
+              stops.get(x.key).abort();
+            }
+          }, wait);
+        }
       } catch (err) {
-        Object.assign(s, { status: 'failed', finished_at: nowIso(), error: isAbort(err) ? 'Cancelled.' : claudeErrorMessage(err) });
+        if (s.left_out && !ctrl.signal.aborted) {
+          Object.assign(s, { status: 'skipped', finished_at: nowIso(), note: 'Still answering well after the others had finished, so their answers were combined without it.' });
+        } else {
+          Object.assign(s, { status: 'failed', finished_at: nowIso(), error: isAbort(err) ? 'Cancelled.' : claudeErrorMessage(err) });
+        }
       }
       finishedCount += 1;
       const p = Math.round(2 + (78 * finishedCount) / answers.length);
-      save(id, { progress: p, step: `${finishedCount} of ${answers.length} answered`, detail: d });
+      const left = answers.length - finishedCount;
+      save(id, { progress: p, step: left && d.straggle_until ? `${finishedCount} of ${answers.length} answered · waiting a little for the rest` : `${finishedCount} of ${answers.length} answered`, detail: d });
       recordProgress(id, p);
     }));
+    clearTimeout(cutoff);
     if (ctrl.signal.aborted) throw Object.assign(new Error('Stopped.'), { name: 'AbortError' });
     const ok = answers.filter((s) => s.status === 'done');
     if (!ok.length) throw new Error('None of the AIs could answer. See each one’s error on the task.');
@@ -480,6 +551,8 @@ async function executeCompare(id, d, ctrl) {
     for (const s of d.stages) if (s.status === 'pending' || s.status === 'running') Object.assign(s, { status: 'skipped', note: isAbort(err) ? 'Cancelled.' : 'Not reached.' });
     if (taskRow(id)) setStatus(id, 'failed', { step: null, finished_at: nowIso(), error: isAbort(err) ? CANCELLED : claudeErrorMessage(err), detail: d });
   } finally {
+    clearTimeout(cutoff);
+    ctrl.signal.removeEventListener('abort', stopAll);
     active.delete(id);
     pump();
   }
@@ -490,7 +563,7 @@ function compareResult(d) {
   const merge = d.stages.find((s) => s.key === 'merge');
   const ok = answers.filter((s) => s.status === 'done');
   const top = merge.status === 'done' ? merge.output : ok[0].output;
-  const each = answers.map((s) => `#### ${s.engine_label}\n\n${s.status === 'done' ? s.output : `_Couldn’t answer: ${s.error ?? 'no reply'}_`}`).join('\n\n');
+  const each = answers.map((s) => `#### ${s.engine_label}\n\n${s.status === 'done' ? s.output : s.status === 'skipped' ? `_Left out: ${s.note ?? 'not reached'}_` : `_Couldn’t answer: ${s.error ?? 'no reply'}_`}`).join('\n\n');
   const how = merge.status === 'done'
     ? `Combined by ${merge.engine_label} from ${ok.length} answers.`
     : merge.status === 'failed' ? `Combining failed (${merge.error}), so the first answer is shown above.` : merge.note ?? '';
@@ -541,11 +614,39 @@ export function cancelTeamTask(id) {
   throw new HttpError(400, 'That team task is not running.');
 }
 
-export function retryTeamTask(id) {
+/**
+ * Runs a finished team task again. With `resume`, an AI team that stopped partway picks up where it stopped: the steps
+ * it finished (say the plan and the build) are kept with what they wrote, and the rest run again, each with the AI
+ * now best suited to it. Ask all always asks again.
+ */
+export function retryTeamTask(id, { resume = false } = {}) {
   const t = taskRow(id);
   const d = readDetail(t);
   if (!d) throw new HttpError(404, 'That team task no longer exists.');
   if (t.status === 'running' || t.status === 'queued') throw new HttpError(400, `“${t.name}” is still ${t.status}.`);
-  const next = startTeamTask({ goal: d.goal, folder: d.folder, mode: d.mode ?? 'team', name: t.name, previous: d.previous });
-  return { ok: true, task_id: next.id, status: next.status };
+  const keep = resume && (d.mode ?? 'team') === 'team' ? resumableStages(t, d) : [];
+  const next = startTeamTask({ goal: d.goal, folder: d.folder, mode: d.mode ?? 'team', name: t.name, previous: d.previous, keep, resumedFrom: keep.length ? t.id : null });
+  return { ok: true, task_id: next.id, status: next.status, kept: keep.map((s) => s.label) };
+}
+
+/** The finished steps of a failed AI team task that a new attempt can keep: the run of done steps from the start. */
+function resumableStages(t, d) {
+  if (t.status !== 'failed') return [];
+  const keep = [];
+  for (const s of d.stages) {
+    if (s.status === 'done' && s.output) keep.push(s);
+    else if (s.status === 'skipped' && keep.length && s.note !== 'Not reached.' && s.note !== 'Cancelled.') continue; // skipped on purpose
+    else break;
+  }
+  return keep; // empty when it stopped at the first step: then it starts over
+}
+
+/** For the task panel: which step an AI team that stopped would pick up from, or null when it can only start over. */
+export function resumePoint(t) {
+  if (t.kind !== 'team' || t.status !== 'failed') return null;
+  const d = readDetail(t);
+  if (!d || (d.mode ?? 'team') !== 'team') return null;
+  const keep = resumableStages(t, d);
+  const from = keep.length ? d.stages.find((s) => !keep.includes(s) && s.status !== 'done') : null;
+  return from ? { from: from.label, kept: keep.map((s) => s.label) } : null;
 }

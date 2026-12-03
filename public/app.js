@@ -774,7 +774,7 @@ function taskRow(t, { compact = false } = {}) {
     ${session ? `<div class="status-ico ${t.status === 'running' ? 's-running' : 's-queued'}">${ICON.terminal}</div>` : statusIcon(t.status)}
     <div class="row-main">
       <div class="row-title">${esc(t.name)} ${badge}</div>
-      <div class="row-sub">${esc(t.tool_name)} · ${esc(taskWhen(t))}${t.step && t.status === 'running' ? ` · ${esc(t.step)}` : ''}${t.changes?.files ? ` · ${plural(t.changes.files, 'file')} changed${t.changes.put_back ? (t.changes.put_back >= t.changes.files ? ', all put back' : `, ${t.changes.put_back} put back`) : ''}` : ''}</div>
+      <div class="row-sub">${esc(t.tool_name)} · ${esc(taskWhen(t))}${t.step && (t.status === 'running' || t.status === 'queued') ? ` · ${esc(t.step)}` : ''}${t.changes?.files ? ` · ${plural(t.changes.files, 'file')} changed${t.changes.put_back ? (t.changes.put_back >= t.changes.files ? ', all put back' : `, ${t.changes.put_back} put back`) : ''}` : ''}</div>
       ${prog ? `<div class="row-progress"><div>${bar(t.progress, t.stalled ? 'err' : 'info', true)}</div><span class="num">${Math.round(t.progress)}%</span></div>` : ''}
       ${compact && session ? '' : etaLine(t)}
       ${t.status === 'failed' && t.error && !compact ? `<div class="row-sub err-text">${esc(t.error)}</div>` : ''}
@@ -2916,8 +2916,11 @@ async function openTask(id, { refresh = false } = {}) {
   const canAsk = !S.data.demo && S.data.engine;
   const st = session ? SESSION_STATUS[t.status] ?? SESSION_STATUS.completed : TASK_STATUS[t.status];
   // Run again: an assistant task can go to an AI you pick this time, to compare; an AI team or Ask all runs the same way.
+  // An AI team that stopped partway picks up where it stopped, keeping the steps it finished; or starts over.
+  const pick = t.resume_from && !S.data.demo
+    ? `<button class="btn primary" data-action="task-resume" data-id="${t.id}" title="${esc(`Keeps ${t.resume_from.kept.join(' and ')} from this attempt`)}">${ICON.play}Pick up from ${esc(t.resume_from.from)}</button>` : '';
   const again = !t.controls.includes('retry') ? ''
-    : t.team ? `<button class="btn" data-action="task-retry" data-id="${t.id}">Run again</button>`
+    : t.team ? `${pick}<button class="btn" data-action="task-retry" data-id="${t.id}">${pick ? 'Start over' : 'Run again'}</button>`
       : `<span class="retry-with"><button class="btn" data-action="task-retry" data-id="${t.id}">Run again</button>
           <select class="input" id="retry-engine" aria-label="Which AI runs it again"><option value="">${esc(S.data.engine_choice === 'auto' ? 'Automatic picks the AI' : 'With the same AI')}</option>
           ${S.data.engines.filter((x) => x.ready && (!t.folder || x.kind === 'cli')).map((x) => `<option value="${x.id}">With ${esc(x.label)}${x.id === t.runner ? ' (this time too)' : ''}</option>`).join('')}</select></span>`;
@@ -2942,6 +2945,7 @@ async function openTask(id, { refresh = false } = {}) {
       ${t.follows ? `<span class="faint small">Follows up on ${S.data.tasks.some((x) => x.id === t.follows.id) ? `<button class="link" data-action="open-task" data-id="${t.follows.id}">${esc(t.follows.name)}</button>` : `“${esc(t.follows.name)}”`}</span>` : ''}</div>
     ${t.error ? `<div class="callout err">${esc(t.error)}</div>` : ''}
     ${t.step && t.status === 'running' ? `<p class="now-step"><span class="faint">Now:</span> ${esc(t.step)}</p>` : ''}
+    ${t.step && t.status === 'queued' ? `<p class="now-step faint">${esc(t.step)}</p>` : ''}
     ${t.progress != null ? `<div class="meter flat"><div class="meter-top"><span class="muted">Progress</span><b>${Math.round(t.progress)}%</b></div>${bar(t.progress, t.stalled ? 'err' : 'info')}</div>` : ''}
     ${e ? `<div class="callout ${e.cls === 'err' ? 'err' : e.cls === 'warn' ? 'warn' : 'info'}"><b>${esc(e.text)}</b>${e.basis ? `, ${esc(e.basis)}` : ''}.</div>` : ''}
     <dl class="detail-grid">
@@ -2999,11 +3003,17 @@ function followUpForm(t) {
   const hint = t.status === 'failed'
     ? 'Say what to change, for example a simpler approach or more detail on the goal.'
     : t.team?.folder ? 'For example: “Now add tests for the new code.”' : 'For example: “Make it shorter” or “Turn this into a checklist.”';
+  // After Ask all you can go on with one of the AIs that answered, building on its own answer.
+  const answered = t.team?.mode === 'compare' ? t.team.stages.filter((s) => s.key.startsWith('answer-') && s.status === 'done' && S.data.engines.some((e) => e.id === s.engine && e.ready)) : [];
+  const withWho = answered.length ? `<label class="follow-with"><span class="faint small">Go on with</span>
+      <select class="input" name="engine" id="fu-engine" aria-label="Who goes on with it"><option value="">All of them again (Ask all)</option>
+      ${answered.map((s) => `<option value="${esc(s.engine)}">${esc(s.engine_label)}, from its own answer</option>`).join('')}</select></label>` : '';
   return `<form class="section follow-form" data-form="follow-up" data-id="${t.id}">
     <h4>${t.status === 'failed' ? 'Try again differently' : 'Continue from here'}</h4>
+    ${withWho}
     <div class="follow-row"><textarea class="input" id="fu-text" name="text" rows="2" maxlength="2000" required placeholder="${esc(hint)}" aria-label="What should happen next"></textarea>
       <button class="btn primary" type="submit">${ICON.send}<span>Continue</span></button></div>
-    <span class="help">Starts ${how} that builds on this ${t.status === 'failed' ? 'attempt' : 'result'}.</span>
+    <span class="help">Starts ${answered.length ? 'an Ask all task, or a task with the AI you pick,' : how} that builds on this ${t.status === 'failed' ? 'attempt' : 'result'}.</span>
     <div class="error-text" data-error></div>
   </form>`;
 }
@@ -3086,10 +3096,12 @@ function teamTimeline(t) {
       const st = STAGE_STATE[s.status] ?? STAGE_STATE.pending;
       const took = s.started_at && s.finished_at ? ` · ${dur(Date.parse(s.finished_at) - Date.parse(s.started_at))}` : '';
       const verdict = s.status === 'done' && s.verdict ? (s.verdict === 'approve' ? 'Approved' : 'Asked for changes') : st.text;
+      // A step that's working shows how long it has been at it, kept up to date while the panel is open.
+      const since = s.status === 'running' && s.started_at ? ` · <span data-since="${esc(s.started_at)}">${esc(dur(Date.now() - Date.parse(s.started_at)))}</span>` : '';
       return `<li class="tl ${s.status}">
         <span class="tl-dot">${st.icon ? ICON[st.icon] : '<span class="spin"></span>'}</span>
         <div class="min0">
-          <div class="tl-head">${engineById(s.engine, s.engine_label)}<b>${esc(s.label)}</b><span class="faint">${esc(s.engine_label)}</span><span class="tl-meta ${s.verdict === 'changes' ? 'warn-text' : ''}">${esc(verdict)}${esc(took)}</span></div>
+          <div class="tl-head">${engineById(s.engine, s.engine_label)}<b>${esc(s.label)}</b><span class="faint">${esc(s.engine_label)}</span><span class="tl-meta ${s.verdict === 'changes' ? 'warn-text' : ''}">${esc(verdict)}${esc(took)}${since}</span></div>
           ${s.note ? `<div class="faint small">${esc(s.note)}</div>` : ''}${s.error ? `<div class="err-text small">${esc(s.error)}</div>` : ''}
           <div class="tl-out" id="tl-out-${esc(s.key)}"></div>
         </div></li>`;
@@ -3399,8 +3411,10 @@ const FORMS = {
     location.replace(r.setup_code ? `/?setup=${encodeURIComponent(r.setup_code)}` : '/');
   },
   async 'follow-up'(fd, form) {
-    const r = await api(`/api/tasks/${form.dataset.id}/follow-up`, { method: 'POST', body: { text: fd.text } });
-    toast(r.status === 'queued' ? 'Follow-up queued. It starts when a running task finishes.' : 'Follow-up started');
+    // After Ask all, "Go on with" picks one of the AIs that answered; empty asks them all again.
+    const r = await api(`/api/tasks/${form.dataset.id}/follow-up`, { method: 'POST', body: { text: fd.text, ...(fd.engine ? { engine: fd.engine } : {}) } });
+    const who = r.runner && S.data.engines.find((x) => x.id === r.runner)?.label;
+    toast(r.status === 'queued' ? 'Follow-up queued. It starts when it’s next in line.' : `Follow-up started${who ? ` with ${who}` : ''}`);
     S.taskFilter = 'all';
     await load({ force: true });
     openTask(r.task_id);
@@ -4062,6 +4076,15 @@ const ACTIONS = {
     await load({ force: true });
     if (r.task_id) openTask(r.task_id);
   },
+  /** An AI team that stopped partway: a new attempt that keeps the steps it finished and starts where it stopped. */
+  async 'task-resume'(el) {
+    el.disabled = true;
+    const r = await api(`/api/tasks/${el.dataset.id}/retry`, { method: 'POST', body: { resume: true } });
+    toast(r.kept?.length ? `Picking up where it stopped, keeping ${r.kept.join(' and ')}` : 'Started again from the beginning');
+    closeModal();
+    await load({ force: true });
+    if (r.task_id) openTask(r.task_id);
+  },
   'task-delete'(el) {
     S.confirmTaskDelete = Number(el.dataset.id);
     openTask(el.dataset.id, { refresh: true });
@@ -4452,6 +4475,13 @@ async function boot() {
     });
     document.addEventListener('submit', onSubmit);
     document.addEventListener('change', onChange);
+    // How long a working step has been at it, in an open task panel, kept current between refreshes.
+    setInterval(() => {
+      for (const el of document.querySelectorAll('[data-since]')) {
+        const ms = Date.now() - Date.parse(el.dataset.since);
+        if (Number.isFinite(ms)) el.textContent = dur(ms);
+      }
+    }, 5_000);
     // A changed file's diff is drawn when its row is opened (toggle doesn't bubble, so this listens while capturing).
     document.addEventListener('toggle', (e) => {
       const box = e.target;

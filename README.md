@@ -175,6 +175,9 @@ The overview's command bar has three modes: **Ask** (the assistant), **AI team**
 
 **Ask all** sends one request to every connected AI (up to six) at the same time. Each answers on its own, then the builder (Claude Code first) combines the answers into one, saying where they disagreed. The task keeps every AI's answer, so you can compare them. If combining fails, the separate answers are still saved.
 
+- **One slow AI doesn't hold it up.** Once two AIs have answered, the rest get as long again as that took (at least a minute). Any still answering then are left out, the answers in hand are combined, and the task says who was left out.
+- **Go on with one AI.** **Continue from here** on an Ask all task can ask them all again, or **Go on with** one of the AIs that answered: it continues from its own answer, as an assistant task with that AI.
+
 ### The AI team
 
 Give one goal to several AIs that split the work. Switch the command bar to **AI team**, or choose **New AI team task** on the Tasks page. Your connected AIs split the work, each doing the part it's best suited to:
@@ -192,7 +195,10 @@ If the review approves the work, the debug and fix stages are skipped. If an AI 
 
 Without a folder, the result is text (a draft, a plan, code to copy), saved on the task. With a folder (**Choose…** opens a folder picker), the builder creates and changes files in it, while the planner, reviewer and debugger can only read them. None of them run commands that change anything; Codex reads files by listing and printing them, inside its own sandbox (on Windows, Codex's unelevated Windows sandbox, which needs no admin rights, unless you chose another in Codex's `config.toml`). Use a folder you have a copy of, such as a git project. Working in a folder needs AI apps on this computer; the Claude API can't read or change files.
 
-Each team task shows on the Tasks page with live progress, an expected finish, and a timeline of the stages, including what each AI wrote. One team task runs at a time; others wait in the queue. The assistant can also start one when you ask it to have the team do something.
+Each team task shows on the Tasks page with live progress, an expected finish, and a timeline of the stages, including what each AI wrote and how long the one working now has been at it. The assistant can also start one when you ask it to have the team do something.
+
+- **Side by side.** Up to three AI team and Ask all tasks run at once, so a quick Ask all doesn't wait behind a long build. Two tasks never work in the same folder (or one inside it) at the same time, and that includes assistant tasks: one that needs a busy folder waits, and its row says which task it's waiting for.
+- **Picking up where it stopped.** When a team task stops partway (the review timed out, say), **Pick up from Review** starts a new attempt that keeps the steps it finished, with what they wrote, and runs from the step that stopped, each step with the AI now best suited to it. **Start over** runs every step again. In a folder, the kept steps' file changes are listed on the earlier attempt.
 
 ## What a task changed
 
@@ -485,7 +491,8 @@ Add a module in `server/adapters/` and list it in `server/adapters/index.js`. Th
 - `server/totp.js`: authenticator codes (RFC 6238) and recovery codes. `server/google-auth.js`: Sign in with Google (OpenID Connect with PKCE, ID token checks).
 - `server/privacy.js`: what the app keeps and where data goes, retention clean-up, session privacy, and erasing everything.
 - `public/map.js`: the interactive map: its model (places, routes, regions, hand-offs) and the pan, zoom and search.
-- `server/team.js`: AI team tasks (who does each role, the plan → build → review → debug → fix → final check stages, hand-overs when an AI fails) and Ask all (parallel answers, then a combined one).
+- `server/team.js`: AI team tasks (who does each role, the plan → build → review → debug → fix → final check stages, hand-overs when an AI fails, picking up a stopped task) and Ask all (parallel answers without waiting on a slow one, then a combined one).
+- `server/folders.js`: which folders have work running in them, so tasks run side by side but never two in the same folder.
 - `server/backup.js`: backups as a JSON file (tools, tasks, conversations, alerts, automations and settings), without secrets, and restoring them.
 - `server/automations.js`: saved prompts that run on a schedule, once, or when you start them, and pausing them all; the scheduler in `server/sync.js` starts the ones that are due every minute.
 - `server/changes.js`: what a task changed in its folder: reads the folder before and after the run (files only, no programs), keeps each changed file with a line diff, and puts the changes back when you ask.
