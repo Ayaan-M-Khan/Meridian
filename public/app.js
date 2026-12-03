@@ -1857,11 +1857,22 @@ function projectListHtml() {
     return hit || items.length ? { ...p, items, more: hit ? p.more : 0 } : null;
   }).filter(Boolean);
   if (!list.length) return `<section class="card">${emptyBlock('No matches', `No project or session matches “${S.projectQuery.trim()}”.`)}</section>`;
-  return list.map((p) => projectCard(p, Boolean(q))).join('');
+  // Folders that are gone (deleted clones, test folders) wait in their own section at the bottom, closed at first.
+  const gone = list.filter(isGoneProject);
+  const shown = list.filter((p) => !isGoneProject(p)).map((p) => projectCard(p, Boolean(q))).join('');
+  if (!gone.length) return shown;
+  const open = Boolean(q) || S.projectsGoneOpen;
+  return `${shown}<div class="proj-gone${open ? ' open' : ''}">
+    <button class="proj-gone-head" data-action="projects-gone-toggle" aria-expanded="${open}">${ICON.chevron}<span>${plural(gone.length, 'project')} whose folder no longer exists</span></button>
+    ${open ? gone.map((p) => projectCard(p, Boolean(q))).join('') : ''}</div>`;
 }
 
+const isGoneProject = (p) => Boolean(p.folder) && !p.exists;
+/** The project open at first: the most recently active one whose folder still exists. */
+const firstProjectKey = () => (S.projects?.projects ?? []).find((p) => !isGoneProject(p))?.key ?? null;
+
 function projectCard(p, searching) {
-  const first = S.projects.projects[0]?.key;
+  const first = firstProjectKey();
   const open = searching || (S.projectOpen ? S.projectOpen.has(p.key) : p.key === first);
   const apps = p.apps.map((a) => `<span class="proj-app" title="${esc(a.name)}: ${esc(plural(a.sessions, a.id === 'team' || a.id === 'claude-api' ? 'task' : 'session'))}">${logo({ adapter: a.id, vendor: a.vendor, name: a.name }, 'xs')}<span class="num">${a.sessions}</span></span>`).join('');
   const facts = [plural(p.sessions, 'session'), p.tasks ? plural(p.tasks, 'Meridian task') : null, p.tokens != null ? `${fmtNum(p.tokens)} tokens` : null, p.last_at ? `active ${rel(p.last_at)}` : null].filter(Boolean).join(' · ');
@@ -3714,9 +3725,13 @@ const ACTIONS = {
     stopRunnerLink();
     redrawCloudSync();
   },
+  'projects-gone-toggle'() {
+    S.projectsGoneOpen = !S.projectsGoneOpen;
+    $('#project-list').innerHTML = projectListHtml();
+  },
   'project-toggle'(el) {
     const key = el.dataset.key;
-    S.projectOpen ??= new Set(S.projects?.projects?.[0] ? [S.projects.projects[0].key] : []);
+    S.projectOpen ??= new Set(firstProjectKey() ? [firstProjectKey()] : []);
     if (S.projectOpen.has(key)) S.projectOpen.delete(key);
     else S.projectOpen.add(key);
     $('#project-list').innerHTML = projectListHtml();

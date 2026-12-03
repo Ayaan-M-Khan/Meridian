@@ -106,12 +106,18 @@ const projectHash = (p) => crypto.createHash('sha256').update(path.resolve(p)).d
 // ── Claude Code: <config>/projects/<project>/<session>.jsonl ─────────────
 export const claudeHome = () => process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 
+/** The folder name Claude Code files a project's sessions under: its path with every non-letter, non-digit as "-". */
+export const claudeProjectDir = (cwd) => String(cwd).replace(/[^a-zA-Z0-9]/g, '-');
+
 function parseClaude(text, file) {
   const usage = [];
-  const s = { id: null, cwd: null, first: null, last: null, title: null, prompt: null, model: null, tokens: 0, entrypoint: null };
+  const s = { id: null, cwd: null, cwds: [], first: null, last: null, title: null, prompt: null, model: null, tokens: 0, entrypoint: null };
   for (const o of jsonLines(text)) {
     s.id ??= o.sessionId ?? null;
-    if (o.cwd) s.cwd ??= o.cwd;
+    if (o.cwd) {
+      s.cwd ??= o.cwd;
+      if (s.cwds.length < 25 && !s.cwds.includes(o.cwd)) s.cwds.push(o.cwd);
+    }
     if (o.timestamp) {
       s.first ??= o.timestamp;
       s.last = o.timestamp;
@@ -162,11 +168,18 @@ export function readClaudeCode({ since, workspace, ownRuns = [] } = {}) {
     }
     const s = p.session;
     if (s && !sessions.has(s.id) && !under(s.cwd, workspace) && !appRun(s.cwd) && !ownFolderRun(ownRuns, sameFolder(s.cwd), s.first)) {
+      // A session can start in one folder and be moved to another (the Claude desktop app does this): Claude Code then
+      // files it under the folder it moved to, and only finds it again from there. That's the folder that counts, for
+      // the project and for Resume; when none of the folders it ran in is the one it's filed under, it can't be resumed.
+      const filedUnder = path.basename(path.dirname(f.path));
+      const home = s.cwds.find((c) => claudeProjectDir(c) === filedUnder) ?? null;
+      const folder = home ?? s.cwd ?? null;
       sessions.set(s.id, {
         id: s.id,
         name: s.title ?? s.prompt ?? 'Claude Code session',
-        where: s.cwd ? path.basename(s.cwd) : null,
-        cwd: s.cwd ?? null,
+        where: folder ? path.basename(folder) : null,
+        cwd: folder,
+        resume_cwd: home,
         started_at: isoOf(s.first),
         last_at: isoOf(s.last) ?? new Date(f.mtimeMs).toISOString(),
         tokens,

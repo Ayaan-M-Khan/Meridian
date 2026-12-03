@@ -18,7 +18,7 @@ process.env.COPILOT_HOME = path.join(tmp, 'copilot');
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const { db } = await import('../server/db.js');
-const { readClaudeCode, readCodex, readGemini, readCopilot } = await import('../server/local/logs.js');
+const { readClaudeCode, readCodex, readGemini, readCopilot, claudeProjectDir } = await import('../server/local/logs.js');
 const { saveSessions } = await import('../server/sync.js');
 const { listProjects, resumeInfo, resumeSession, setConsoleOpenerForTests } = await import('../server/projects.js');
 const { adapters } = await import('../server/adapters/index.js');
@@ -39,12 +39,13 @@ const gone = path.join(tmp, 'work', 'old-prototype');
 fs.mkdirSync(shop, { recursive: true });
 fs.mkdirSync(notes, { recursive: true });
 
-write(path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'shop-app', `${ids.claude}.jsonl`), [
+// Claude Code files each session under its folder's path with every non-letter, non-digit as "-".
+write(path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', claudeProjectDir(shop), `${ids.claude}.jsonl`), [
   { type: 'user', sessionId: ids.claude, cwd: shop, timestamp: ago(120), message: { role: 'user', content: 'Fix the checkout bug' } },
   { type: 'assistant', sessionId: ids.claude, cwd: shop, timestamp: ago(110), message: { id: 'msg_1', model: 'claude-opus-5-5', usage: { input_tokens: 1000, output_tokens: 200 } } },
 ]);
 const oldClaude = crypto.randomUUID();
-write(path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'old-prototype', `${oldClaude}.jsonl`), [
+write(path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', claudeProjectDir(gone), `${oldClaude}.jsonl`), [
   { type: 'user', sessionId: oldClaude, cwd: gone, timestamp: ago(3000), message: { role: 'user', content: 'Sketch a prototype' } },
 ]);
 write(path.join(process.env.CODEX_HOME, 'sessions', '2026', '11', '29', `rollout-x-${ids.codex}.jsonl`), [
@@ -168,4 +169,55 @@ test('update alerts: only the newest version’s, and none for a version you hav
   assert.ok(db.prepare("SELECT 1 FROM notifications WHERE title = 'Kept'").get(), 'other alerts are left alone');
   assert.equal(pruneUpdateAlerts('1.14.0', '1.14.0'), 1, 'installing it clears its alert');
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE kind = 'update'").get().n, 0);
+});
+
+test('a Claude Code session moved to another folder resumes from the folder Claude filed it under', () => {
+  // As the Claude desktop app does: a session starts in a scratch folder, moves to a project, then works in a subfolder.
+  const savedHome = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = path.join(tmp, 'claude-moved');
+  const calls = [];
+  const savedResolve = adapters['claude-code'].resolve;
+  try {
+    const scratch = path.join(tmp, 'work', 'scratch-2026-11-17');
+    const app = path.join(tmp, 'work', 'meridian app');
+    const sub = path.join(app, 'server');
+    fs.mkdirSync(sub, { recursive: true });
+    const moved = crypto.randomUUID();
+    write(path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', claudeProjectDir(app), `${moved}.jsonl`), [
+      { type: 'user', sessionId: moved, cwd: scratch, timestamp: ago(50), message: { role: 'user', content: 'Started in a scratch folder' } },
+      { type: 'user', sessionId: moved, cwd: app, timestamp: ago(40), message: { role: 'user', content: 'Moved to the app' } },
+      { type: 'user', sessionId: moved, cwd: sub, timestamp: ago(30), message: { role: 'user', content: 'Then into a subfolder' } },
+    ]);
+    // Filed under a folder none of its own folders encodes to (moved by hand, say): it can't be found again from here.
+    const lost = crypto.randomUUID();
+    write(path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'C--Somewhere-Else', `${lost}.jsonl`), [
+      { type: 'user', sessionId: lost, cwd: app, timestamp: ago(20), message: { role: 'user', content: 'Filed somewhere else' } },
+    ]);
+    const sessions = readClaudeCode({ since }).sessions;
+    const m = sessions.find((s) => s.id === moved);
+    assert.equal(m.cwd, app, 'its project is the folder Claude filed it under, not the scratch folder it started in');
+    assert.equal(m.where, 'meridian app');
+    assert.equal(m.resume_cwd, app);
+    const l = sessions.find((s) => s.id === lost);
+    assert.equal(l.cwd, app, 'still grouped with the folder it ran in');
+    assert.equal(l.resume_cwd, null);
+
+    saveSessions(addTool('claude-code', 'Claude Code (desktop)'), sessions);
+    const row = (id) => db.prepare('SELECT t.*, i.adapter FROM tasks t JOIN integrations i ON i.id = t.integration_id WHERE t.external_id = ?').get(`session:${id}`);
+    assert.equal(resumeInfo(row(moved), 'claude-code').folder, app);
+    assert.match(resumeInfo(row(lost), 'claude-code').reason, /different folder/);
+    const p = listProjects().projects.find((x) => x.folder === app);
+    assert.equal(p.items.find((i) => i.name === 'Filed somewhere else').resume, null, 'no Resume button for it');
+
+    adapters['claude-code'].resolve = () => ({ command: 'claude.exe', prefix: [], env: {} });
+    setConsoleOpenerForTests((command, args, opts) => calls.push({ args, cwd: opts.cwd }));
+    const r = resumeSession(row(moved).id);
+    assert.deepEqual(calls.at(-1), { args: ['--resume', moved], cwd: app }, 'runs where Claude Code will find it, a folder with a space in its name too');
+    assert.equal(r.command, `claude --resume ${moved}`);
+    assert.throws(() => resumeSession(row(lost).id), /different folder/);
+  } finally {
+    process.env.CLAUDE_CONFIG_DIR = savedHome;
+    adapters['claude-code'].resolve = savedResolve;
+    setConsoleOpenerForTests(null);
+  }
 });

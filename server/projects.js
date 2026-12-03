@@ -59,7 +59,13 @@ export function resumeInfo(task, adapterId) {
   if (!UUID.test(id)) return { ok: false, reason: `${a.name} didn’t record an ID this session can be resumed with.` };
   const folder = typeof d?.folder === 'string' && d.folder ? d.folder : null;
   if (!folder) return { ok: false, reason: `${a.name} didn’t record which folder this session ran in.` };
-  return { ok: true, id, folder, command: [binOf(a), ...a.cli.resume(id)].map(shown).join(' ') };
+  // Claude Code only finds a session again from the folder it filed it under (logs.js works that out).
+  let runIn = folder;
+  if (d && Object.hasOwn(d, 'resume_folder')) {
+    if (typeof d.resume_folder !== 'string' || !d.resume_folder) return { ok: false, reason: `${a.name} filed this session under a different folder than the ones it ran in, so it can’t find it again from here.` };
+    runIn = d.resume_folder;
+  }
+  return { ok: true, id, folder: runIn, command: [binOf(a), ...a.cli.resume(id)].map(shown).join(' ') };
 }
 
 /** Opens the session in its app, in a console window in its folder. Windows; elsewhere it returns the command. */

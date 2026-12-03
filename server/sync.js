@@ -74,6 +74,8 @@ export function saveSessions(integrationId, sessions, now = Date.now(), { titles
       session_id: String(s.id).slice(0, 200),
       model: typeof s.model === 'string' ? s.model.slice(0, 120) : null,
       tokens: Number.isFinite(s.tokens) ? s.tokens : null, // null: the app didn't report tokens, not zero
+      // Claude Code: the folder it files the session under, where its resume finds it (null: none it ran in).
+      ...(s.resume_cwd !== undefined ? { resume_folder: s.resume_cwd } : {}),
     });
     const ext = `session:${s.id}`;
     ids.push(ext);

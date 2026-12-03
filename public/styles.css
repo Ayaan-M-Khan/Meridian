@@ -623,6 +623,12 @@ td.na { color: var(--text-3); }
 .proj-item-title { font-weight: 600; font-size: 13px; color: var(--text); text-align: left; overflow-wrap: anywhere; }
 .proj-item-title:hover { color: var(--accent-ink); }
 @media (max-width: 640px) { .proj-apps { display: none; } .proj-item .row-end { flex-direction: column; align-items: flex-end; gap: 6px; } }
+.proj-gone { margin-top: 14px; }
+.proj-gone-head { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 6px 2px; color: var(--text-2); font: inherit; font-size: 12.5px; cursor: pointer; }
+.proj-gone-head:hover { color: var(--text); }
+.proj-gone-head svg { width: 12px; height: 12px; transition: transform 0.15s ease; }
+.proj-gone.open .proj-gone-head svg { transform: rotate(90deg); }
+.proj-gone .proj { margin-top: 10px; opacity: 0.85; }
 label.btn { position: relative; }
 label.btn.disabled { opacity: 0.5; pointer-events: none; }
 
