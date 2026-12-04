@@ -93,6 +93,7 @@ export function buildStats(now = new Date()) {
     const builder = d?.stages?.find((s) => s.key === 'build')?.engine;
     for (const s of d?.stages ?? []) {
       if (s.status !== 'done' && s.status !== 'failed') continue;
+      if (s.role === 'check') continue; // the check step is Meridian running your command, not an AI
       const e = entry(s.engine);
       e.runs += 1;
       if (s.status === 'done') e.ok += 1;
@@ -111,9 +112,16 @@ export function buildStats(now = new Date()) {
       }
     }
   }
+  // Your Good / Not good ratings of each AI's work over the same days (ratings.js).
+  for (const r of db.prepare('SELECT engine, SUM(value > 0) AS up, SUM(value < 0) AS down FROM ratings WHERE at >= ? GROUP BY engine').all(`${since}T00:00:00.000Z`)) {
+    const e = perf.get(r.engine);
+    if (e) Object.assign(e, { rated_good: r.up, rated_poor: r.down });
+  }
   const performance = [...perf.values()]
     .filter((e) => e.runs)
     .map(({ durations, ...e }) => ({
+      rated_good: 0,
+      rated_poor: 0,
       ...e,
       success_pct: (100 * e.ok) / e.runs,
       median_ms: median(durations),

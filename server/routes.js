@@ -16,7 +16,10 @@ import { chooseEngine, listEngines } from './engine-list.js';
 import { LOCAL_ADAPTERS } from './adapters/local.js';
 import { openConsole, forgetResolved } from './local/cli.js';
 import { createThread, deleteThread, listThreads, renameThread, sendMessage, stopThread, threadView } from './assistant.js';
-import { ROLES, lineupView, startTeamTask, teamRunningCount } from './team.js';
+import { ROLES, answerCheck, cleanFolder, lineupView, startTeamTask, teamRunningCount } from './team.js';
+import { checkFor } from './checks.js';
+import { rateTask, rateable, ratingsFor } from './ratings.js';
+import { searchEverything } from './search.js';
 import { makeBackup, restoreBackup } from './backup.js';
 import { backUpNow, cloudSyncView, deleteCloudBackups, disableCloudSync, enableCloudSync, keepThroughRestore, listCloudBackups, restoreFromCloud } from './cloud-sync.js';
 import { cancelRunnerLink, pollRunnerLink, startRunnerLink } from './cloud-link.js';
@@ -428,7 +431,7 @@ export function apiRoutes(app) {
 
   // ── Tasks ──
   app.get('/api/tasks/:id', (req, res) => {
-    const t = db.prepare('SELECT id, description, result, detail FROM tasks WHERE id = ?').get(Number(req.params.id));
+    const t = db.prepare('SELECT id, description, result, detail, runner, status, category FROM tasks WHERE id = ?').get(Number(req.params.id));
     if (!t) throw new HttpError(404, 'That task no longer exists.');
     const progress = db.prepare('SELECT at, progress FROM task_progress WHERE task_id = ? ORDER BY at').all(t.id);
     let detail = null;
@@ -437,7 +440,16 @@ export function apiRoutes(app) {
     } catch {
       detail = null;
     }
-    res.json({ id: t.id, description: t.description, result: t.result, detail, progress, changes: taskChanges(t.id) });
+    res.json({ id: t.id, description: t.description, result: t.result, detail, progress, changes: taskChanges(t.id), rateable: rateable(t), ratings: ratingsFor(t.id) });
+  });
+  /** Good (1), Not good (-1) or clear (0) for one AI's work on a task (ratings.js). */
+  app.post('/api/tasks/:id/rate', (req, res) => {
+    const value = Number(req.body?.value);
+    res.json(rateTask(req.params.id, { engine: String(req.body?.engine ?? ''), value }));
+  });
+  /** Search inside results, AI team and Ask all outputs, conversations, changed files and automations (search.js). */
+  app.get('/api/search', (req, res) => {
+    res.json(searchEverything(typeof req.query.q === 'string' ? req.query.q : ''));
   });
   app.delete('/api/tasks/:id', (req, res) => res.json(deleteTask(req.params.id)));
 
@@ -481,9 +493,24 @@ export function apiRoutes(app) {
     res.json(r && { category: r.category, label: r.label, why: r.why, engine: { id: r.engine.id, label: r.engine.label, vendor: r.engine.vendor } });
   });
   app.post('/api/team-tasks', (req, res) => {
-    const t = startTeamTask({ goal: req.body?.goal, folder: req.body?.folder, mode: req.body?.mode ?? 'team' });
+    // `check`: the folder's check command (remembered for it); absent runs the one saved for the folder, if any.
+    const check = typeof req.body?.check === 'string' ? req.body.check : undefined;
+    const t = startTeamTask({ goal: req.body?.goal, folder: req.body?.folder || null, mode: req.body?.mode ?? 'team', check });
     res.status(201).json({ id: t.id, status: t.status, lineup: t.lineup, mode: t.mode });
   });
+  /** The check command remembered for a folder, to fill in the AI team form. */
+  app.get('/api/check', (req, res) => {
+    const folder = typeof req.query.folder === 'string' && req.query.folder.trim() ? req.query.folder : null;
+    let dir = null;
+    try {
+      dir = folder ? cleanFolder(folder) : null;
+    } catch {
+      dir = null; // not a usable folder (yet): nothing saved for it
+    }
+    res.json({ command: dir ? checkFor(dir) : null });
+  });
+  /** Your answer when an AI team's check waits for your OK, because the AI changed what the command runs. */
+  app.post('/api/tasks/:id/check', (req, res) => res.json(answerCheck(req.params.id, req.body?.run === true)));
   /** The desktop app sets globalThis.accPickFolder to show a native folder picker. */
   app.post('/api/pick-folder', async (req, res) => {
     if (typeof globalThis.accPickFolder !== 'function') throw new HttpError(501, 'Type or paste the folder’s full path.');

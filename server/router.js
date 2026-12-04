@@ -16,6 +16,7 @@
  */
 import { db, getSettings } from './db.js';
 import { listEngines } from './engine-list.js';
+import { preference, ratingsByEngine } from './ratings.js';
 import { nowIso, utcDay } from './util.js';
 
 export const CATEGORIES = {
@@ -109,6 +110,7 @@ export function reliabilityByEngine() {
         d = null;
       }
       for (const s of d?.stages ?? []) {
+        if (s.role === 'check') continue; // Meridian running your check command, not an AI
         if (s.status === 'done') add(s.engine, true, s.finished_at ?? t.finished_at);
         else if (s.status === 'failed' && !CANCELLED.test(s.error ?? '')) add(s.engine, false, s.finished_at ?? t.finished_at, s.error);
         // A hand-over note names an AI that failed before another took over.
@@ -169,6 +171,7 @@ export function rankEngines(text, { needsTools = false, needsFiles = false, need
   const rel = reliabilityByEngine();
   const today = usageToday();
   const maxToday = Math.max(1, ...ready.map((e) => today.get(e.id) ?? 0));
+  const rated = ratingsByEngine(); // your Good / Not good ratings (ratings.js)
   const ranking = ready.map((e) => {
     const st = STRENGTHS[e.id] ?? {};
     const strength = mix.reduce((a, [k, w]) => a + (st[k] ?? 3) * w, 0) / mix.reduce((a, [, w]) => a + w, 0);
@@ -180,6 +183,9 @@ export function rankEngines(text, { needsTools = false, needsFiles = false, need
       if (f.note) notes.push(f.note);
       if (f.factor <= 0.2) blocked = true; // at its limit, or its last run just failed
     }
+    const liked = preference(e.id, mix, rated);
+    score *= liked.factor;
+    if (liked.note) notes.push(liked.note);
     if (e.kind === 'api') {
       score *= 0.85;
       notes.push('pay-per-use API key, used after your plans');

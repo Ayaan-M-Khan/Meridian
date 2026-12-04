@@ -71,6 +71,7 @@ export function dataInventory() {
       tools: n('SELECT COUNT(*) AS n FROM integrations'),
       tasks: n(`SELECT COUNT(*) AS n FROM tasks WHERE ${ownTasks}`),
       changed_files: n('SELECT COUNT(*) AS n FROM task_changes'),
+      ratings: n('SELECT COUNT(*) AS n FROM ratings'),
       sessions: n("SELECT COUNT(*) AS n FROM tasks WHERE kind = 'session'"),
       conversations: n('SELECT COUNT(*) AS n FROM assistant_threads'),
       alerts: n('SELECT COUNT(*) AS n FROM notifications'),

@@ -387,6 +387,16 @@ export async function recordChanges(taskId) {
   }
 }
 
+/**
+ * The files a running task has changed in its folder so far (paths relative to it), from its first reading. Empty
+ * when the task isn't being tracked. The AI team's check step uses it to see whether what a check runs was changed.
+ */
+export async function changedSoFar(taskId) {
+  const before = active.get(taskId);
+  if (!before) return [];
+  return compare(before, await snapshot(before.root)).map((c) => c.path);
+}
+
 /** Drops a reading without keeping anything, for a task that never ran (handed to another AI before it started). */
 export const forgetChanges = (taskId) => active.delete(taskId);
 

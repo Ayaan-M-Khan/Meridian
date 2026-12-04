@@ -393,7 +393,7 @@ export function recoverRuns() {
       const d = JSON.parse(t.detail ?? 'null');
       if (d?.stages) {
         for (const s of d.stages) {
-          if (s.status === 'running') Object.assign(s, { status: 'failed', finished_at: now, error: 'The app was closed.' });
+          if (s.status === 'running' || s.status === 'waiting') Object.assign(s, { status: 'failed', finished_at: now, error: 'The app was closed.' });
           else if (s.status === 'pending') Object.assign(s, { status: 'skipped', note: 'Not reached.' });
         }
         detail = JSON.stringify(d);

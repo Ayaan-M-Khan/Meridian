@@ -68,6 +68,8 @@ const ICON = {
   map: svg('<path d="M1.8 3.6l4-1.6 4.4 1.8 4-1.6v10.2l-4 1.6-4.4-1.8-4 1.6z"/><path d="M5.8 2v10.2M10.2 3.8V14"/>'),
   pause: svg('<path d="M5.5 3.5v9M10.5 3.5v9"/>', 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"'),
   undo: svg('<path d="M5.5 3.5 2.5 6.5l3 3"/><path d="M2.8 6.5h6.7a3.75 3.75 0 0 1 0 7.5H7"/>'),
+  thumb: svg('<path d="M4.5 7.2v6.3h-2V7.2z"/><path d="M4.5 7.2 7 2.9c.5-.8 1.8-.5 1.8.5L8.6 6.2h3.6c.8 0 1.4.7 1.2 1.5l-.9 4.7c-.1.6-.6 1.1-1.3 1.1H4.5"/>'),
+  file: svg('<path d="M4 1.8h5.2L12 4.6v9.6H4z"/><path d="M9.2 1.8v2.8H12"/>'),
 };
 ICON.claude = ICON.spark;
 
@@ -532,7 +534,9 @@ function navTools() {
   const tools = (S.data?.tools ?? []).filter((t) => t.kind !== 'builtin');
   // AI apps already installed and signed in on this computer but not connected here: one click connects them.
   if (S.local === null && !S.demo && S.data) loadLocal().then(() => navTools());
-  const found = (S.demo ? [] : S.local ?? []).filter((l) => l.installed && l.signed_in && !l.connected_id);
+  // Checked against the tools too, so an app connected some other way (the AI Tools page, a restore) isn't offered again.
+  const connected = new Set(tools.map((t) => t.adapter));
+  const found = (S.demo ? [] : S.local ?? []).filter((l) => l.installed && l.signed_in && !l.connected_id && !connected.has(l.id));
   const foundRows = found.map((l) => `<button class="nav-tool nav-found" type="button" data-action="connect-local" data-id="${esc(l.id)}" title="${esc(`${l.name} is installed and signed in on this computer. Connect it to use it here.`)}">
       ${engineById(l.id, l.name)}<span class="nav-tool-name">${esc(l.name)}</span><span class="nav-found-tag">Connect</span></button>`).join('');
   if (!tools.length) {
@@ -1426,7 +1430,8 @@ const VIEWS = {
       <td><div class="meter-cell" title="${esc(`${p.ok} of ${p.runs} finished successfully`)}"><span class="bar thin ${sev(p.success_pct)}"><i style="width:${p.success_pct}%"></i></span><span class="num">${esc(pct(p.success_pct))}</span></div></td>
       <td class="r">${or(p.median_ms == null ? null : dur(p.median_ms), '—')}</td>
       <td class="r"${p.reviewed ? ` title="${esc(`${pct(p.passed_review_pct)} of its work passed the first review`)}"` : ''}>${or(p.reviewed ? `${p.passed} of ${p.reviewed}` : null, '—')}</td>
-      <td class="r">${or(p.reviews ? `${p.approved} of ${p.reviews}` : null, '—')}</td></tr>`).join('');
+      <td class="r">${or(p.reviews ? `${p.approved} of ${p.reviews}` : null, '—')}</td>
+      <td class="r">${p.rated_good || p.rated_poor ? `<span class="rated" title="${esc(`You rated ${plural(p.rated_good, 'result')} good and ${p.rated_poor} not good`)}"><span class="good">${ICON.thumb}${p.rated_good}</span><span class="poor">${ICON.thumb}${p.rated_poor}</span></span>` : or(null, '—')}</td></tr>`).join('');
 
     const maxCat = Math.max(1, ...st.asks.by_category.map((c) => c.count));
     const maxEng = Math.max(1, ...st.asks.by_engine.map((c) => c.count));
@@ -1466,8 +1471,8 @@ const VIEWS = {
         <section class="card"><div class="card-head"><h3>Share of tokens</h3><span class="aside">This month</span></div>${share}</section>
       </div>
       <section class="card"><div class="card-head"><h3>How your AIs perform</h3><span class="aside">Last 30 days</span></div>
-        ${perfRows ? `<div class="table-wrap"><table class="table-compact"><thead><tr><th>AI</th><th class="r">Runs</th><th>Succeeded</th><th class="r">Typical time</th><th class="r" title="How often the first review approved what this AI built">Work approved</th><th class="r" title="How often this AI approved the work it reviewed">Approvals given</th></tr></thead><tbody>${perfRows}</tbody></table></div>
-          <p class="fine">Assistant tasks, AI team stages and Ask all answers. Smart routing steers work away from an AI that keeps failing here.</p>`
+        ${perfRows ? `<div class="table-wrap"><table class="table-compact"><thead><tr><th>AI</th><th class="r">Runs</th><th>Succeeded</th><th class="r">Typical time</th><th class="r" title="How often the first review approved what this AI built">Work approved</th><th class="r" title="How often this AI approved the work it reviewed">Approvals given</th><th class="r" title="Good and Not good, from the buttons under results">You rated</th></tr></thead><tbody>${perfRows}</tbody></table></div>
+          <p class="fine">Assistant tasks, AI team stages and Ask all answers. Smart routing steers work away from an AI that keeps failing here, and leans toward the AIs whose work you rate good for that kind of request.</p>`
           : emptyBlock('No runs yet', 'Start an assistant task, an AI team task or Ask all to see how each AI does.')}
       </section>
       <div class="grid-3">${asks}${cache}</div>
@@ -1662,6 +1667,7 @@ const VIEWS = {
             ${kv('Connected tools', c.tools, 'Names and budgets; keys are encrypted')}
             ${kv('Your tasks and results', c.tasks)}
             ${kv('Files tasks changed', c.changed_files ?? 0, 'Which files, the lines added and removed, and earlier copies for Put back (30 days)')}
+            ${kv('Ratings you gave', c.ratings ?? 0, 'Good or Not good on an AI’s work; the last 90 days steer Automatic')}
             ${kv('Sessions from AI apps', c.sessions, st.read_sessions === false ? 'Off' : 'When, where, model, tokens')}
             ${kv('Assistant conversations', c.conversations)}
             ${kv('Alerts', c.alerts)}
@@ -2224,28 +2230,86 @@ function openPalette(prefix = '') {
   S.pal = { q: prefix, active: 0, back: document.activeElement, items: paletteItems() };
   $('#palette-root').innerHTML = `<div class="pal-overlay" data-pal="overlay">
     <div class="pal" role="dialog" aria-modal="true" aria-label="Search and commands">
-      <div class="pal-input">${ICON.search}<input id="pal-q" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" placeholder="Search pages, tools and tasks, or type > for commands" value="${esc(prefix)}"></div>
+      <div class="pal-input">${ICON.search}<input id="pal-q" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" placeholder="Search tasks, results, conversations and files, or type > for commands" value="${esc(prefix)}"></div>
       <ul class="pal-list" id="pal-list" role="listbox" aria-label="Results"></ul>
       <div class="pal-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span><span><kbd>&gt;</kbd> commands</span></div>
     </div></div>`;
   renderPalette();
+  searchInside();
   const input = $('#pal-q');
   input.focus();
   input.setSelectionRange(input.value.length, input.value.length);
 }
 
+/** What the palette searches inside (results, AI team outputs, conversations, changed files), for a query of 3+ letters. */
+const deepQuery = (raw) => (raw.startsWith('>') ? '' : raw.replace(/\s+/g, ' ').trim());
 function paletteResults() {
   const raw = S.pal.q;
   const cmdOnly = raw.startsWith('>');
   const q = (cmdOnly ? raw.slice(1) : raw).trim().toLowerCase();
   let list = S.pal.items.filter((it) => (cmdOnly ? it.kind === 'cmd' : true));
   if (!q && !cmdOnly) list = [...list.filter((it) => it.kind === 'page'), ...list.filter((it) => it.kind === 'cmd')];
-  return list
-    .map((it) => ({ it, score: matchScore(it.label, q) + (it.kind === 'page' ? 2 : it.kind === 'tool' ? 1 : 0) }))
-    .filter((x) => x.score > 0)
+  // Only what matches, best first; on a tie, pages before tools before the rest.
+  const named = list
+    .map((it) => ({ it, match: matchScore(it.label, q) }))
+    .filter((x) => x.match > 0)
+    .map((x) => ({ ...x, score: x.match + (x.it.kind === 'page' ? 2 : x.it.kind === 'tool' ? 1 : 0) }))
     .sort((a, b) => (q ? b.score - a.score : 0))
     .slice(0, 40)
     .map((x) => x.it);
+  // Then matches inside things, from the server's search, once it has answered for this query.
+  const found = S.pal.found?.q === deepQuery(raw) ? S.pal.found.results : [];
+  const seen = new Set(named.map((it) => it.label));
+  const inside = found.filter((f) => !(f.where === 'Name' && seen.has(f.title))).map(foundItem);
+  return [...named.slice(0, inside.length ? 12 : 40), ...inside];
+}
+
+/** One match from inside: what it is, where in it the text was found, and a piece of the text around it. */
+function foundItem(f) {
+  const icon = { task: ICON.tasks, session: ICON.terminal, conversation: ICON.chat, file: ICON.file, automation: ICON.repeat }[f.kind] ?? ICON.search;
+  const run = () => {
+    if (f.kind === 'conversation') return openConversation(f.id);
+    if (f.kind === 'automation') {
+      const a = S.data.automations?.find((x) => x.id === f.id);
+      return a ? openAutomation(a) : toast('That automation no longer exists.', true);
+    }
+    if (!S.data.tasks.some((x) => x.id === f.id)) return toast('That task is older than the ones the Tasks page lists, so it can’t open from here.', true);
+    return openTask(f.id);
+  };
+  return { kind: 'found', label: f.title, hint: [f.where, f.sub].filter(Boolean).join(' · '), sub: f.snippet, icon, run };
+}
+
+/** `text` with each place `q` appears marked, safe to put in the page. */
+function markText(text, q) {
+  const s = String(text ?? '');
+  if (!q) return esc(s);
+  const lower = s.toLowerCase();
+  const needle = q.toLowerCase();
+  let out = '';
+  let at = 0;
+  for (let i = lower.indexOf(needle); i >= 0 && needle; i = lower.indexOf(needle, at)) {
+    out += `${esc(s.slice(at, i))}<mark>${esc(s.slice(i, i + needle.length))}</mark>`;
+    at = i + needle.length;
+  }
+  return out + esc(s.slice(at));
+}
+
+let searchTimer = 0;
+/** Asks the server to search inside everything, a moment after you stop typing. */
+function searchInside() {
+  clearTimeout(searchTimer);
+  const q = deepQuery(S.pal?.q ?? '');
+  if (!S.pal || S.data?.demo || q.length < 3 || S.pal.found?.q === q) return;
+  searchTimer = setTimeout(async () => {
+    try {
+      const r = await api(`/api/search?q=${encodeURIComponent(q)}`);
+      if (!S.pal || deepQuery(S.pal.q) !== q) return; // you've typed on since
+      S.pal.found = { q, results: r.results ?? [] };
+      renderPalette();
+    } catch {
+      /* the name matches stay */
+    }
+  }, 220);
 }
 
 function renderPalette() {
@@ -2253,10 +2317,14 @@ function renderPalette() {
   if (!list) return;
   S.pal.results = paletteResults();
   S.pal.active = Math.min(S.pal.active, Math.max(0, S.pal.results.length - 1));
+  const q = deepQuery(S.pal.q);
+  const firstFound = S.pal.results.findIndex((it) => it.kind === 'found');
   list.innerHTML = S.pal.results.length
-    ? S.pal.results.map((it, i) => `<li id="pal-${i}" role="option" aria-selected="${i === S.pal.active}" class="pal-item ${i === S.pal.active ? 'on' : ''}" data-pal="pick" data-i="${i}">
-        <span class="pal-ico">${it.icon}</span><span class="pal-label">${esc(it.label)}</span><span class="pal-hint">${esc(it.hint)}</span>${it.keys ? `<kbd>${esc(it.keys)}</kbd>` : ''}</li>`).join('')
-    : '<li class="pal-none">No matches. Type &gt; to see commands.</li>';
+    ? S.pal.results.map((it, i) => `${i === firstFound ? '<li class="pal-group" role="presentation">Found inside</li>' : ''}<li id="pal-${i}" role="option" aria-selected="${i === S.pal.active}" class="pal-item ${i === S.pal.active ? 'on' : ''}${it.kind === 'found' ? ' found' : ''}" data-pal="pick" data-i="${i}">
+        <span class="pal-ico">${it.icon}</span>${it.kind === 'found'
+          ? `<span class="pal-label min0"><span class="ellipsis block">${markText(it.label, q)}</span>${it.sub ? `<span class="pal-sub">${markText(it.sub, q)}</span>` : ''}</span>`
+          : `<span class="pal-label">${esc(it.label)}</span>`}<span class="pal-hint">${esc(it.hint)}</span>${it.keys ? `<kbd>${esc(it.keys)}</kbd>` : ''}</li>`).join('')
+    : `<li class="pal-none">${q.length >= 3 && !S.data?.demo && S.pal.found?.q !== q ? 'Searching…' : 'No matches. Type &gt; to see commands.'}</li>`;
   $('#pal-q')?.setAttribute('aria-activedescendant', S.pal.results.length ? `pal-${S.pal.active}` : '');
   $(`#pal-${S.pal.active}`)?.scrollIntoView({ block: 'nearest' });
 }
@@ -2264,6 +2332,7 @@ function renderPalette() {
 function closePalette({ restore = true } = {}) {
   const back = S.pal?.back;
   S.pal = null;
+  clearTimeout(searchTimer);
   S.palThreads = null; // fetched again next time, in case conversations changed
   const root = $('#palette-root');
   if (root) root.innerHTML = '';
@@ -2980,7 +3049,14 @@ async function openTask(id, { refresh = false } = {}) {
     if (S.openTask?.id !== t.id) return;
     for (const s of detail.detail?.stages ?? []) {
       const box = document.getElementById(`tl-out-${s.key}`);
-      if (box && s.output) box.innerHTML = `<details><summary>What ${esc(s.engine_label)} wrote</summary><div class="md tl-md">${md(s.output)}</div></details>`;
+      // A check step's output is what the command printed, shown as it is; an AI's is Markdown. Each AI that answered
+      // in Ask all can be rated on its own answer.
+      const rateHere = t.team?.mode === 'compare' && s.key.startsWith('answer-') && detail.rateable?.includes(s.engine) ? rateRow(t.id, s.engine, s.engine_label, detail.ratings?.[s.engine]) : '';
+      if (box && s.output) {
+        box.innerHTML = s.role === 'check'
+          ? `<details><summary>What the check printed</summary><pre class="code check-out">${esc(s.output)}</pre></details>`
+          : `<details><summary>What ${esc(s.engine_label)} wrote</summary><div class="md tl-md">${md(s.output)}</div></details>${rateHere}`;
+      }
     }
     const box = $('#task-detail');
     if (box && detail.result) {
@@ -2988,7 +3064,12 @@ async function openTask(id, { refresh = false } = {}) {
         <div class="result md" id="task-result">${md(detail.result)}</div>
         <pre id="task-result-raw" hidden>${esc(detail.result)}</pre>
         <div class="form-actions"><button class="btn small" data-action="copy" data-target="task-result-raw">Copy result</button>
-          <button class="btn small" data-action="save-result" data-name="${esc(t.name)}">${ICON.download}Save as file</button></div></div>`);
+          <button class="btn small" data-action="save-result" data-name="${esc(t.name)}">${ICON.download}Save as file</button></div>
+        ${(() => {
+          // Rate the AI that did the work (an AI team's builder); Ask all's answers are rated one by one above.
+          const who = t.team?.mode !== 'compare' ? detail.rateable?.[0] : null;
+          return who ? rateRow(t.id, who, S.data.engines.find((e) => e.id === who)?.label ?? who, detail.ratings?.[who]) : '';
+        })()}</div>`);
     }
     if (box && detail.changes) box.insertAdjacentHTML('beforebegin', changesSection(detail.changes, t));
     restore();
@@ -3081,7 +3162,15 @@ function diffHtml(f) {
   return `${f.note ? `<p class="faint small chg-note">${esc(f.note)}</p>` : ''}<pre class="diff" tabindex="0" aria-label="${esc(`Changes to ${f.path}`)}"><code>${f.diff.split('\n').map((l) => `<span class="${cls(l)}">${esc(l) || ' '}</span>`).join('')}</code></pre>`;
 }
 
+/** Good / Not good for one AI's work on a task. Automatic leans a little toward the AIs you rate well (ratings.js). */
+function rateRow(taskId, engine, label, current) {
+  const btn = (value, text) => `<button type="button" class="btn small ghost rate-btn${value < 0 ? ' down' : ''}" data-action="rate" data-id="${taskId}" data-engine="${esc(engine)}" data-value="${value}" aria-pressed="${current === value}"
+    title="${esc(value > 0 ? `Good: Automatic leans toward ${label} for work like this` : `Not good: Automatic leans away from ${label} for work like this`)}">${ICON.thumb}${text}</button>`;
+  return `<div class="rate-row"><span class="faint small">How was ${esc(label)}’s work?</span>${btn(1, 'Good')}${btn(-1, 'Not good')}</div>`;
+}
+
 const STAGE_STATE = {
+  waiting: { icon: 'warn', text: 'Waiting for you' },
   pending: { icon: 'clock', text: 'Waiting' },
   running: { icon: null, text: 'Working…' },
   done: { icon: 'check', text: 'Done' },
@@ -3091,17 +3180,24 @@ const STAGE_STATE = {
 
 /** The stages of an AI team task: who did each one, and how it went. */
 function teamTimeline(t) {
-  return `<div class="section"><h4>${ICON.team} ${t.team.mode === 'compare' ? 'Every AI’s answer' : 'The team'}</h4>
+  // A check that waits for your OK, because the AI changed what its command runs.
+  const waiting = !S.data.demo && t.team.stages.find((s) => s.status === 'waiting');
+  const ask = waiting ? `<div class="callout warn check-ask"><span class="grow"><b>The check is waiting for you.</b> ${esc(waiting.note ?? '')}</span>
+      <button class="btn small primary" data-action="check-answer" data-id="${t.id}" data-run="1">${ICON.play}Run the check</button>
+      <button class="btn small ghost" data-action="check-answer" data-id="${t.id}" data-run="0">Skip it</button></div>` : '';
+  return `<div class="section"><h4>${ICON.team} ${t.team.mode === 'compare' ? 'Every AI’s answer' : 'The team'}${t.team.check ? ` <span class="faint small">· check <code>${esc(t.team.check)}</code></span>` : ''}</h4>
+    ${ask}
     <ol class="timeline">${t.team.stages.map((s) => {
       const st = STAGE_STATE[s.status] ?? STAGE_STATE.pending;
       const took = s.started_at && s.finished_at ? ` · ${dur(Date.parse(s.finished_at) - Date.parse(s.started_at))}` : '';
-      const verdict = s.status === 'done' && s.verdict ? (s.verdict === 'approve' ? 'Approved' : 'Asked for changes') : st.text;
+      const verdict = s.status === 'done' && s.verdict
+        ? (s.verdict === 'approve' ? 'Approved' : s.verdict === 'pass' ? 'Passed' : s.verdict === 'fail' ? 'Failed' : 'Asked for changes') : st.text;
       // A step that's working shows how long it has been at it, kept up to date while the panel is open.
       const since = s.status === 'running' && s.started_at ? ` · <span data-since="${esc(s.started_at)}">${esc(dur(Date.now() - Date.parse(s.started_at)))}</span>` : '';
       return `<li class="tl ${s.status}">
         <span class="tl-dot">${st.icon ? ICON[st.icon] : '<span class="spin"></span>'}</span>
         <div class="min0">
-          <div class="tl-head">${engineById(s.engine, s.engine_label)}<b>${esc(s.label)}</b><span class="faint">${esc(s.engine_label)}</span><span class="tl-meta ${s.verdict === 'changes' ? 'warn-text' : ''}">${esc(verdict)}${esc(took)}${since}</span></div>
+          <div class="tl-head">${s.role === 'check' ? `<span class="logo xs hue-brand">${ICON.check}</span>` : engineById(s.engine, s.engine_label)}<b>${esc(s.label)}</b><span class="faint">${esc(s.role === 'check' ? 'Meridian runs your command' : s.engine_label)}</span><span class="tl-meta ${s.verdict === 'changes' || s.verdict === 'fail' || s.status === 'waiting' ? 'warn-text' : ''}">${esc(verdict)}${esc(took)}${since}</span></div>
           ${s.note ? `<div class="faint small">${esc(s.note)}</div>` : ''}${s.error ? `<div class="err-text small">${esc(s.error)}</div>` : ''}
           <div class="tl-out" id="tl-out-${esc(s.key)}"></div>
         </div></li>`;
@@ -3118,21 +3214,38 @@ function openTeamTask(preset = {}) {
         <div class="folder-row"><input class="input" id="tt-folder" name="folder" autocomplete="off" placeholder="Leave empty for a text result, or paste a folder path" value="${esc(preset.folder ?? '')}"><button class="btn" type="button" data-action="pick-folder">${ICON.folder}Choose…</button></div>
         ${recentChips('tt-folder')}
         <span class="help">With a folder, the builder can create and change files in it, and the planner, reviewer and debugger can read them. None of them run shell commands, except Codex inside its own sandbox. Use a folder you have a copy of, such as a git project.</span></div>
+      <div class="field" id="tt-check-field"${preset.folder ? '' : ' hidden'}><label for="tt-check">Check command (optional)</label>
+        <input class="input mono" id="tt-check" name="check" autocomplete="off" spellcheck="false" maxlength="300" placeholder="e.g. npm test">
+        <span class="help">Meridian runs it after the build and after the fixes, and the team fixes what fails. It runs your project’s code, including what the AI wrote, so use it only for a folder you trust. One program and its arguments, without <code>&amp;&amp;</code> or <code>|</code>. If the AI changes what it runs, such as <code>package.json</code>, you’re asked first. Remembered for this folder.</span></div>
       <div><div class="lineup-label">Who does what</div><div id="tt-lineup">${lineupStrip(lineup)}</div></div>
       <div class="form-actions"><button class="btn primary" type="submit">${ICON.play}Start team task</button><a class="btn ghost" href="#settings" data-action="close">Change roles</a></div>
       <div class="error-text" data-error></div>
     </form>`, { center: true });
   (preset.goal ? $('#tt-folder') : $('#tt-goal'))?.focus();
+  if (preset.folder) refreshLineup();
 }
 
 let lineupTimer = 0;
-/** With a folder, only apps on this computer can take part, so the lineup can change. */
+/** With a folder, only apps on this computer can take part, so the lineup can change; and the check field shows. */
 function refreshLineup() {
   clearTimeout(lineupTimer);
   lineupTimer = setTimeout(async () => {
     const box = $('#tt-lineup');
     if (!box) return;
     const folder = $('#tt-folder')?.value.trim();
+    const field = $('#tt-check-field');
+    const input = $('#tt-check');
+    if (field) field.hidden = !folder;
+    // Fill in the check remembered for this folder, unless you've typed one yourself.
+    if (input && folder && !input.dataset.typed && !S.demo) {
+      api(`/api/check?folder=${encodeURIComponent(folder)}`)
+        .then((r) => {
+          if (input.dataset.typed || $('#tt-folder')?.value.trim() !== folder) return;
+          input.value = r.command ?? '';
+          input.dataset.loaded = folder;
+        })
+        .catch(() => {});
+    }
     try {
       const r = await api(`/api/team${folder ? '?folder=1' : ''}`);
       box.innerHTML = r.lineup ? lineupStrip(r.lineup) : '<p class="fine err-text">Working in a folder needs an AI app on this computer: Claude Code, Codex, Gemini CLI, GitHub Copilot or Cursor.</p>';
@@ -3338,7 +3451,12 @@ const FORMS = {
     await load({ force: true });
   },
   async 'team-task'(fd) {
-    const r = await api('/api/team-tasks', { method: 'POST', body: { goal: fd.goal, folder: fd.folder?.trim() || null } });
+    const folder = fd.folder?.trim() || null;
+    // With a folder, the check command goes too (an empty one forgets the folder's saved command). Until the field
+    // has been filled in for this folder or typed in, it's left out, and the server uses the folder's saved one.
+    const box = $('#tt-check');
+    const known = box && (box.dataset.typed || box.dataset.loaded === folder);
+    const r = await api('/api/team-tasks', { method: 'POST', body: { goal: fd.goal, folder, ...(folder && known ? { check: (fd.check ?? '').trim() } : {}) } });
     closeModal();
     await startedTeam(r);
   },
@@ -4076,6 +4194,27 @@ const ACTIONS = {
     await load({ force: true });
     if (r.task_id) openTask(r.task_id);
   },
+  /** Your answer when a team's check waits for your OK: run it, or skip it. */
+  async 'check-answer'(el) {
+    el.disabled = true;
+    try {
+      await api(`/api/tasks/${el.dataset.id}/check`, { method: 'POST', body: { run: el.dataset.run === '1' } });
+      toast(el.dataset.run === '1' ? 'Running the check' : 'Check skipped; the team carries on without it');
+    } finally {
+      // Redrawn either way: if the question was already answered or timed out, the panel shows what happened.
+      await load({ force: true });
+      openTask(el.dataset.id, { refresh: true });
+    }
+  },
+  /** Good or Not good for an AI's work; pressing the one already chosen clears it. */
+  async rate(el) {
+    const row = el.closest('.rate-row');
+    const value = el.getAttribute('aria-pressed') === 'true' ? 0 : Number(el.dataset.value);
+    const r = await api(`/api/tasks/${el.dataset.id}/rate`, { method: 'POST', body: { engine: el.dataset.engine, value } });
+    const now = r.ratings?.[el.dataset.engine] ?? 0;
+    for (const b of row?.querySelectorAll('.rate-btn') ?? []) b.setAttribute('aria-pressed', String(Number(b.dataset.value) === now));
+    toast(now ? 'Thanks. Automatic takes your rating into account for this kind of work.' : 'Rating cleared');
+  },
   /** An AI team that stopped partway: a new attempt that keeps the steps it finished and starts where it stopped. */
   async 'task-resume'(el) {
     el.disabled = true;
@@ -4495,10 +4634,12 @@ async function boot() {
       if (e.target.id === 'pal-q' && S.pal) {
         S.pal.q = e.target.value;
         S.pal.active = 0;
-        return renderPalette();
+        renderPalette();
+        return searchInside();
       }
       if (e.target.id === 'chat-input') autosize(e.target);
       else if (e.target.id === 'tt-folder') refreshLineup();
+      else if (e.target.id === 'tt-check') e.target.dataset.typed = '1';
       else if (e.target.dataset?.route) previewRoute(e.target);
       else if (e.target.id === 'task-search') {
         S.taskQuery = e.target.value;

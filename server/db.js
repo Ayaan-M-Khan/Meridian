@@ -166,6 +166,17 @@ CREATE TABLE IF NOT EXISTS task_changes (
   PRIMARY KEY (task_id, path)
 );
 
+-- Your ratings of an AI's work on a task (ratings.js): 1 Good, -1 Not good, with the kind of work it was. Automatic
+-- leans a little toward the AIs you rate well for each kind of work.
+CREATE TABLE IF NOT EXISTS ratings (
+  task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  engine TEXT NOT NULL,
+  category TEXT,
+  value INTEGER NOT NULL,
+  at TEXT NOT NULL,
+  PRIMARY KEY (task_id, engine)
+);
+
 CREATE INDEX IF NOT EXISTS idx_usage_day ON usage_daily(day);
 CREATE INDEX IF NOT EXISTS idx_tasks_updated ON tasks(updated_at);
 CREATE INDEX IF NOT EXISTS idx_progress_task ON task_progress(task_id, at);

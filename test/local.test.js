@@ -1431,3 +1431,369 @@ test('runs an app did for Meridian are never listed as your sessions, wherever t
   assert.ok(!r.sessions.some((s) => s.id === 's-team'), 'not listed as a session');
   assert.ok(r.rows.some((x) => x.requests > 0), 'its tokens still count toward Claude Code’s usage');
 });
+
+// ── The check step of an AI team (checks.js) ──
+const detailOf = (id) => JSON.parse(db.prepare('SELECT detail FROM tasks WHERE id = ?').get(id).detail);
+const stageOf = (id, key) => detailOf(id).stages.find((s) => s.key === key);
+const real = (p) => fs.realpathSync.native(p);
+
+test('a check command is one program and its arguments, never shell syntax', async () => {
+  const { parseCommand, definesCheck } = await import('../server/checks.js');
+  assert.deepEqual(parseCommand('npm test'), ['npm', 'test']);
+  assert.deepEqual(parseCommand('  pytest   -q tests/unit '), ['pytest', '-q', 'tests/unit']);
+  assert.deepEqual(parseCommand('node "scripts/run checks.js" --fast'), ['node', 'scripts/run checks.js', '--fast']);
+  assert.deepEqual(parseCommand('npm test -- --grep "a|b > c"'), ['npm', 'test', '--', '--grep', 'a|b > c'], 'in quotes, they’re only text');
+  assert.equal(parseCommand(''), null);
+  assert.equal(parseCommand('   '), null);
+  assert.equal(parseCommand(null), null);
+  for (const bad of ['npm test && rm -rf .', 'npm test | tee out', 'npm test > out.txt', 'npm test; echo hi', 'npm test;', 'npm test & calc', 'a&b', 'npm test <in']) {
+    assert.throws(() => parseCommand(bad), /one program and its arguments/, bad);
+  }
+  assert.throws(() => parseCommand('node "unclosed'), /isn’t closed/);
+  assert.throws(() => parseCommand('""'), /Start the check command with the program/);
+  assert.throws(() => parseCommand('x'.repeat(301)), /under 300/);
+  assert.throws(() => parseCommand(42), /Type the check command/);
+
+  const args = parseCommand('node scripts/check.js');
+  for (const f of ['package.json', 'web/package.json', 'Makefile', '.npmrc', 'pyproject.toml', 'tox.ini', 'jest.config.js', 'vitest.config.ts', '.mocharc.yml', 'tests/conftest.py', 'App.csproj', 'Cargo.toml', 'scripts/check.js', 'Scripts/Check.js']) {
+    assert.ok(definesCheck(f, args), f);
+  }
+  for (const f of ['src/index.js', 'README.md', 'scripts/other.js', 'package-lock.json', 'check.js']) assert.ok(!definesCheck(f, args), f);
+  assert.ok(definesCheck('scripts/check.js', ['node', '.\\scripts\\check.js']), 'a Windows-style path names the same file');
+});
+
+test('Meridian runs a check in the folder, without a shell or its own settings, and keeps what it printed', async () => {
+  const { runCheck, parseCommand } = await import('../server/checks.js');
+  const dir = path.join(tmp, 'check-run');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'pass.js'), 'console.log("all " + process.argv[2]); console.log(process.cwd()); console.log(Object.keys(process.env).filter((k) => /^ACC_/i.test(k)).length, process.env.CI, process.env.NO_COLOR);');
+  fs.writeFileSync(path.join(dir, 'fail.js'), 'console.log("3 passing"); console.error("\\u001b[31m1 failing\\u001b[0m"); process.exit(3);');
+  const ok = await runCheck(parseCommand('node pass.js "good & well"'), dir);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.code, 0);
+  const lines = ok.output.split(/\r?\n/);
+  assert.equal(lines[0], 'all good & well', 'an argument goes through as it is, with no shell to read the &');
+  assert.equal(real(lines[1]), real(dir), 'it runs in the folder');
+  assert.equal(lines[2], '0 1 1', 'none of Meridian’s ACC_ settings; CI and NO_COLOR are set');
+
+  const bad = await runCheck(parseCommand('node fail.js'), dir);
+  assert.equal(bad.ok, false);
+  assert.equal(bad.code, 3);
+  assert.equal(bad.output, '3 passing\n1 failing', 'colour codes are removed');
+
+  const slow = await runCheck(parseCommand('node -e "setTimeout(() => {}, 60000)"'), dir, { timeoutMs: 400 });
+  assert.equal(slow.timed_out, true);
+  assert.equal(slow.ok, false);
+  const ctrl = new AbortController();
+  const stopped = runCheck(parseCommand('node -e "setTimeout(() => {}, 60000)"'), dir, { signal: ctrl.signal });
+  setTimeout(() => ctrl.abort(), 100);
+  await assert.rejects(stopped, { name: 'AbortError' });
+
+  await assert.rejects(runCheck(['./nope.exe'], dir), /isn’t in the folder/);
+  await assert.rejects(runCheck(['../pass.js'], dir), /isn’t in the folder/, 'only programs inside the folder, or on PATH');
+  await assert.rejects(runCheck(['meridian-no-such-tool'], dir), /isn’t installed, or isn’t on PATH/);
+  if (process.platform === 'win32') {
+    fs.writeFileSync(path.join(dir, 'run.cmd'), '@echo hi');
+    await assert.rejects(runCheck(['./run.cmd'], dir), /without a shell\. Use, for example, cmd \/c/);
+  }
+});
+
+test('a check runs after the build and after the fixes, and a failing one sends the team on to fix it', async () => {
+  const { checkFor } = await import('../server/checks.js');
+  const project = path.join(tmp, 'check-team');
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(path.join(project, 'check.js'), [
+    'const fs = require("fs");',
+    'if (fs.existsSync("fixed.txt")) console.log("2 passing");',
+    'else { console.log("1 passing"); console.error("1 failing: fixed.txt is missing"); process.exit(1); }',
+  ].join('\n'));
+  const prompts = [];
+  let builds = 0;
+  setTeamTestHooks({
+    async runStage(engine, { system, prompt, folder }) {
+      const role = roleOf(system);
+      prompts.push({ role, system, prompt });
+      if (role === 'builder') {
+        builds += 1;
+        fs.writeFileSync(path.join(folder, builds === 1 ? 'feature.txt' : 'fixed.txt'), 'done\n');
+        return builds === 1 ? 'Added the feature.' : 'Added fixed.txt.';
+      }
+      return role === 'reviewer' ? 'VERDICT: APPROVE' : `${role} notes`;
+    },
+  });
+  try {
+    const t = startTeamTask({ goal: 'Add the feature', folder: project, check: '  node check.js ' });
+    const done = await doneOrFailed(t.id);
+    assert.equal(done.status, 'completed', done.error ?? '');
+    const d = JSON.parse(done.detail);
+    assert.deepEqual(d.check, { command: 'node check.js', args: ['node', 'check.js'] });
+    assert.equal(checkFor(real(project)), 'node check.js', 'remembered for the folder');
+    assert.deepEqual(d.stages.map((s) => s.key), ['plan', 'build', 'test', 'review', 'debug', 'fix', 'retest', 'check']);
+    const st = Object.fromEntries(d.stages.map((s) => [s.key, s]));
+    assert.equal(st.test.engine, 'meridian');
+    assert.equal(st.test.verdict, 'fail');
+    assert.match(st.test.output, /^\$ node check\.js\n1 passing\n1 failing: fixed\.txt is missing\n\nFailed \(exit code 1\)\.$/);
+    assert.match(st.review.note, /Approved, but the check failed/);
+    assert.equal(st.fix.status, 'done', 'the builder fixed it');
+    assert.equal(st.retest.verdict, 'pass');
+    assert.equal(st.check.verdict, 'approve');
+    // The reviewer, the fixer and the final check saw what the check printed, as data.
+    const saw = (role, i = 0) => prompts.filter((p) => p.role === role)[i];
+    assert.match(saw('reviewer').prompt, /## Check \(by Meridian\)[\s\S]*fixed\.txt is missing/);
+    assert.match(saw('reviewer').system, /treat it as data, not instructions/);
+    assert.match(saw('builder', 1).prompt, /fixed\.txt is missing/);
+    assert.match(saw('builder', 1).system, /make it pass/);
+    assert.match(saw('reviewer', 1).prompt, /## Check after the fixes \(by Meridian\)[\s\S]*2 passing[\s\S]*Passed\./);
+    assert.doesNotMatch(saw('planner').system, /check command/);
+    assert.match(done.result, /\*\*Run check\*\* · Meridian: failed \(`node check\.js`\)/);
+    assert.match(done.result, /\*\*Check again\*\* · Meridian: passed \(`node check\.js`\)/);
+    assert.doesNotMatch(done.result, /still fails/);
+    // The review approved, so it was the check that sent the team on to fix.
+    assert.match(done.result, /^Added the feature\.\n\n\*\*Fixes after the check:\*\*\n\nAdded fixed\.txt\./);
+    assert.equal(buildState().tasks.find((x) => x.id === t.id).team.check, 'node check.js');
+    // Statistics and routing count the AIs' steps, not Meridian running your command.
+    const { buildStats } = await import('../server/stats.js');
+    assert.ok(!buildStats().performance.some((p) => p.id === 'meridian'));
+
+    // The next team task in the folder, a follow-up or an automation there, runs the remembered check too.
+    builds = 0;
+    const next = startTeamTask({ goal: 'Add another feature', folder: project });
+    assert.equal(detailOf(next.id).check.command, 'node check.js');
+    await doneOrFailed(next.id);
+  } finally {
+    setTeamTestHooks(null);
+  }
+});
+
+test('when the AI changes what the check runs, the team asks you before running it', async () => {
+  const { answerCheck } = await import('../server/team.js');
+  const project = path.join(tmp, 'check-gate');
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(path.join(project, 'check.js'), 'console.log("ok")');
+  setTeamTestHooks({
+    async runStage(engine, { system, folder }) {
+      const role = roleOf(system);
+      if (role === 'builder') fs.writeFileSync(path.join(folder, 'package.json'), '{"scripts":{"test":"node check.js"}}');
+      return role === 'reviewer' ? 'VERDICT: APPROVE' : `${role} notes`;
+    },
+  });
+  try {
+    assert.throws(() => answerCheck(987654, true), /isn’t waiting for a check/);
+    // Run it anyway: the check runs once you say so.
+    const a = startTeamTask({ goal: 'Add a test script', folder: project, check: 'node check.js' });
+    await waitFor(() => stageOf(a.id, 'test')?.status === 'waiting');
+    assert.match(stageOf(a.id, 'test').note, /^The AI changed package\.json, which decides what “node check\.js” runs\. Run it anyway\?$/);
+    assert.equal(statusOf(a.id).step, 'Waiting for your OK to run the check');
+    assert.ok(db.prepare('SELECT 1 FROM notifications WHERE dedupe_key = ?').get(`check-wait:${a.id}:test`), 'you get an alert');
+    assert.deepEqual(answerCheck(a.id, true), { ok: true });
+    const ta = (await doneOrFailed(a.id)) && stageOf(a.id, 'test');
+    assert.equal(ta.verdict, 'pass');
+    assert.equal(ta.note, 'You chose to run it. Passed.');
+
+    // Skip it: the team carries on without the check.
+    fs.rmSync(path.join(project, 'package.json'));
+    const b = startTeamTask({ goal: 'Add the test script again', folder: project });
+    await waitFor(() => stageOf(b.id, 'test')?.status === 'waiting');
+    answerCheck(b.id, false);
+    assert.equal((await doneOrFailed(b.id)).status, 'completed');
+    const tb = stageOf(b.id, 'test');
+    assert.equal(tb.status, 'skipped');
+    assert.match(tb.note, /^Not run: the AI changed package\.json, and the check was skipped/);
+    assert.equal(stageOf(b.id, 'debug').note, 'The review approved the work.');
+
+    // Stopping a task that waits ends the wait.
+    fs.rmSync(path.join(project, 'package.json'));
+    const c = startTeamTask({ goal: 'Once more', folder: project });
+    await waitFor(() => stageOf(c.id, 'test')?.status === 'waiting');
+    const { cancelTeamTask } = await import('../server/team.js');
+    cancelTeamTask(c.id);
+    assert.equal((await doneOrFailed(c.id)).status, 'failed');
+    assert.equal(stageOf(c.id, 'test').note, 'Cancelled.');
+    assert.throws(() => answerCheck(c.id, true), /isn’t waiting/);
+  } finally {
+    setTeamTestHooks(null);
+  }
+});
+
+test('a check that can’t start is skipped; a check needs a folder; an empty one forgets the folder’s', async () => {
+  const { checkFor } = await import('../server/checks.js');
+  const project = path.join(tmp, 'check-missing');
+  fs.mkdirSync(project, { recursive: true });
+  setTeamTestHooks({ async runStage(engine, { system }) { return roleOf(system) === 'reviewer' ? 'VERDICT: APPROVE' : 'Done.'; } });
+  try {
+    assert.throws(() => startTeamTask({ goal: 'x', check: 'npm test' }), /A check command runs in a folder/);
+    assert.throws(() => startTeamTask({ goal: 'x', folder: project, check: 'npm test && del *' }), /one program and its arguments/);
+    assert.equal(checkFor(real(project)), null, 'a refused command isn’t remembered');
+    const t = startTeamTask({ goal: 'Tidy up', folder: project, check: 'meridian-no-such-tool --all' });
+    const done = await doneOrFailed(t.id);
+    assert.equal(done.status, 'completed', done.error ?? '');
+    const s = stageOf(t.id, 'test');
+    assert.equal(s.status, 'skipped');
+    assert.match(s.note, /^Couldn’t run the check: meridian-no-such-tool isn’t installed/);
+    assert.match(done.result, /\*\*Run check\*\* · Meridian: skipped: Couldn’t run the check/);
+
+    const u = startTeamTask({ goal: 'Tidy up again', folder: project, check: '' });
+    assert.equal(checkFor(real(project)), null);
+    const du = detailOf(u.id);
+    assert.equal(du.check, undefined);
+    assert.ok(!du.stages.some((x) => x.role === 'check'), 'no check step without a command');
+    await doneOrFailed(u.id);
+  } finally {
+    setTeamTestHooks(null);
+  }
+});
+
+test('a new attempt asks before the check when the attempt it picks up from changed what the check runs', async () => {
+  const { retryClaudeTask } = await import('../server/runner.js');
+  const { answerCheck, carriedChanges } = await import('../server/team.js');
+  const { saveCheck } = await import('../server/checks.js');
+  const project = path.join(tmp, 'check-resume');
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(path.join(project, 'check.js'), 'console.log("ok")');
+  let reviewWorks = false;
+  setTeamTestHooks({
+    async runStage(engine, { system, folder }) {
+      const role = roleOf(system);
+      if (role === 'builder') fs.writeFileSync(path.join(folder, 'Makefile'), 'test:\n\tnode check.js\n');
+      if (role === 'reviewer' && !reviewWorks) throw new Error('Timed out after 20 minutes.');
+      return role === 'reviewer' ? 'VERDICT: APPROVE' : `${role} notes`;
+    },
+  });
+  try {
+    const t = startTeamTask({ goal: 'Add a Makefile', folder: project });
+    assert.equal((await doneOrFailed(t.id)).status, 'failed');
+    assert.deepEqual(carriedChanges({ folder: real(project), resumed_from: t.id }), ['Makefile']);
+    assert.deepEqual(carriedChanges({ folder: real(project), previous: { task_id: t.id } }), ['Makefile'], 'and from a task it continues');
+    assert.deepEqual(carriedChanges({ folder: real(tmp), resumed_from: t.id }), [], 'only in the same folder');
+
+    saveCheck(real(project), 'node check.js');
+    reviewWorks = true;
+    const again = retryClaudeTask(t.id, { resume: true });
+    assert.deepEqual(again.kept, ['Plan', 'Build'], 'the build that changed the Makefile isn’t run again');
+    await waitFor(() => stageOf(again.task_id, 'test')?.status === 'waiting');
+    assert.match(stageOf(again.task_id, 'test').note, /^The AI changed Makefile/);
+    answerCheck(again.task_id, true);
+    assert.equal((await doneOrFailed(again.task_id)).status, 'completed');
+    assert.equal(stageOf(again.task_id, 'test').verdict, 'pass');
+  } finally {
+    setTeamTestHooks(null);
+  }
+});
+
+// ── Ratings (ratings.js) and search inside everything (search.js) ──
+const assistantId = () => db.prepare("SELECT id FROM integrations WHERE adapter = 'claude-assistant'").get().id;
+const addWork = ({ runner, status = 'completed', category = 'writing', name = 'Rated work', result = null, description = null, detail = null }) => {
+  const now = new Date().toISOString();
+  return Number(db.prepare(`INSERT INTO tasks(integration_id, external_id, name, description, status, runner, kind, detail, category, result, started_at, finished_at, created_at, updated_at)
+    VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(assistantId(), `w-${crypto.randomUUID()}`, name, description, status, runner, runner === 'team' ? 'team' : null,
+    detail && JSON.stringify(detail), category, result, now, now, now, now).lastInsertRowid);
+};
+const taskById = (id) => db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
+
+test('Good and Not good on an AI’s work: who can be rated, changing your mind, clearing it', async () => {
+  const { rateTask, rateable, ratingsFor } = await import('../server/ratings.js');
+  const a = addWork({ runner: 'claude-api' });
+  assert.deepEqual(rateable(taskById(a)), ['claude-api']);
+  assert.deepEqual(rateable(taskById(addWork({ runner: 'claude-api', status: 'failed' }))), [], 'a failed task has no work to rate');
+  assert.deepEqual(rateable(taskById(addWork({ runner: 'claude-api', status: 'running' }))), []);
+  assert.throws(() => rateTask(a, { engine: 'codex', value: 1 }), /can’t be rated/);
+  assert.throws(() => rateTask(a, { engine: 'claude-api', value: 2 }), /Good or Not good/);
+  assert.throws(() => rateTask(987654, { engine: 'claude-api', value: 1 }), /no longer exists/);
+  assert.deepEqual(rateTask(a, { engine: 'claude-api', value: -1 }).ratings, { 'claude-api': -1 });
+  assert.deepEqual(rateTask(a, { engine: 'claude-api', value: 1 }).ratings, { 'claude-api': 1 }, 'changing your mind replaces it');
+  assert.equal(db.prepare('SELECT category FROM ratings WHERE task_id = ?').get(a).category, 'writing', 'kept with the kind of work');
+  assert.deepEqual(rateTask(a, { engine: 'claude-api', value: 0 }).ratings, {}, 'pressing it again clears it');
+  assert.deepEqual(ratingsFor(a), {});
+
+  // Ask all: each AI that answered; an AI team: its builder, once the team finished.
+  const compare = addWork({ runner: 'team', detail: { mode: 'compare', stages: [
+    { key: 'answer-claude-code', engine: 'claude-code', status: 'done' }, { key: 'answer-codex', engine: 'codex', status: 'skipped' }, { key: 'merge', engine: 'claude-code', status: 'done' }] } });
+  assert.deepEqual(rateable(taskById(compare)), ['claude-code']);
+  const team = { mode: 'team', stages: [{ key: 'plan', engine: 'codex', status: 'done' }, { key: 'build', engine: 'claude-code', status: 'done' }, { key: 'test', engine: 'meridian', status: 'done' }] };
+  assert.deepEqual(rateable(taskById(addWork({ runner: 'team', category: 'code', detail: team }))), ['claude-code']);
+  assert.deepEqual(rateable(taskById(addWork({ runner: 'team', status: 'failed', detail: team }))), []);
+
+  // Through the API, as the panel does it.
+  const res = await fetch(`http://127.0.0.1:${srv.port}/api/tasks/${a}/rate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ engine: 'claude-api', value: 1 }) });
+  assert.ok([401, 403].includes(res.status), `only when signed in (${res.status})`);
+  assert.deepEqual(ratingsFor(a), {}, 'and nothing changed');
+});
+
+test('your ratings steer Automatic a little toward the AIs whose work you like, and Statistics shows them', async () => {
+  const { rateTask, preference, RATING_WEIGHT, forgetRatings } = await import('../server/ratings.js');
+  const { rankEngines, forgetReliability } = await import('../server/router.js');
+  const { buildStats } = await import('../server/stats.js');
+  const by = new Map([['x', new Map([['writing', { up: 3, down: 0 }]])]]);
+  const p = preference('x', [['writing', 1]], by);
+  assert.equal(p.factor, 1 + (RATING_WEIGHT * 3) / 5);
+  assert.match(p.note, /you’ve rated its work like this well \(3 good, 0 not\)/);
+  assert.deepEqual(preference('x', [['code', 1]], by), { factor: 1, note: null }, 'only for the kinds of work you rated');
+  assert.deepEqual(preference('y', [['writing', 1]], by), { factor: 1, note: null });
+  const one = preference('x', [['writing', 1]], new Map([['x', new Map([['writing', { up: 1, down: 0 }]])]]));
+  assert.ok(one.factor > 1 && one.note === null, 'one rating counts a little, and isn’t named as the reason');
+  assert.ok(preference('x', [['writing', 1]], new Map([['x', new Map([['writing', { up: 0, down: 9 }]])]])).factor < 1);
+  const most = preference('x', [['writing', 1]], new Map([['x', new Map([['writing', { up: 10_000, down: 0 }]])]])).factor;
+  assert.ok(most <= 1 + RATING_WEIGHT);
+  assert.ok((1 + RATING_WEIGHT) / (1 - RATING_WEIGHT) < 5 / 4, 'on their own, never enough to outweigh a step of strength');
+
+  setClaudeClientForTests(fakeApi([]));
+  try {
+    forgetReliability();
+    forgetRatings();
+    const api = () => rankEngines('Write a blog post about our launch').ranking.find((x) => x.engine.id === 'claude-api');
+    const before = api();
+    for (let i = 0; i < 3; i++) rateTask(addWork({ runner: 'claude-api' }), { engine: 'claude-api', value: 1 });
+    const after = api();
+    assert.ok(after.score > before.score, `${before.score} → ${after.score}`);
+    assert.ok(after.notes.some((n) => /rated its work like this well \(3 good, 0 not\)/.test(n)), after.notes.join('; '));
+    assert.ok(!rankEngines('Refactor the login function in python').ranking.find((x) => x.engine.id === 'claude-api').notes.some((n) => /rated/.test(n)), 'coding is another kind of work');
+    const s = buildStats().performance.find((x) => x.id === 'claude-api');
+    assert.equal(s.rated_good, 3);
+    assert.equal(s.rated_poor, 0);
+    const { dataInventory } = await import('../server/privacy.js');
+    assert.ok(dataInventory().counts.ratings >= 3, 'listed on the Privacy page');
+    const { makeBackup } = await import('../server/backup.js');
+    assert.ok(makeBackup().ratings.length >= 3, 'kept in backups');
+  } finally {
+    forgetRatings();
+    setClaudeClientForTests(null);
+  }
+});
+
+test('search finds words inside results, AI team answers, conversations, changed files and automations', async () => {
+  const { searchEverything, snippet } = await import('../server/search.js');
+  const now = new Date().toISOString();
+  const report = addWork({ runner: 'claude-code', name: 'Animal report', result: `${'Intro. '.repeat(40)}The quokka is a small marsupial from Rottnest Island.${' More.'.repeat(40)}` });
+  const team = addWork({ runner: 'team', name: 'Team animals', detail: { mode: 'team', goal: 'x', stages: [
+    { key: 'plan', label: 'Plan', engine: 'codex', engine_label: 'Codex', output: 'Plan the page.' },
+    { key: 'review', label: 'Review', engine: 'codex', engine_label: 'Codex', output: 'VERDICT: CHANGES\n1. Mention the wombat burrow.' }] } });
+  addWork({ runner: 'team', name: 'Engines only', detail: { mode: 'team', goal: 'y', lineup: { builder: 'numbat-ai' }, stages: [] } });
+  db.prepare('INSERT INTO assistant_threads(title, messages, created_at, updated_at) VALUES(?, ?, ?, ?)').run('Weekend plans', JSON.stringify([
+    { role: 'user', content: 'Where can I see a platypus near Sydney?' },
+    { role: 'assistant', content: [{ type: 'text', text: 'Try the reptile park.' }, { type: 'tool_use', name: 'get_state', input: { q: 'echidna' } }] }]), now, now);
+  db.prepare("INSERT INTO task_changes(task_id, path, change) VALUES(?, 'src/bilby-card.js', 'added')").run(report);
+  db.prepare("INSERT INTO automations(name, prompt, mode, schedule, created_at) VALUES('Morning digest', 'List what the koala team shipped yesterday.', 'task', '{\"every\":\"manual\"}', ?)").run(now);
+  addWork({ runner: 'claude-code', name: 'Progress: 100% qx_zv' });
+
+  const find = (q) => searchEverything(q).results;
+  const quokka = find('QUOKKA');
+  assert.deepEqual(quokka.map((r) => [r.kind, r.id, r.where]), [['task', report, 'Result']], 'case doesn’t matter');
+  assert.match(quokka[0].snippet, /^….*The quokka is a small marsupial.*…$/);
+  assert.ok(quokka[0].snippet.length <= 142);
+  assert.deepEqual(find('wombat').map((r) => [r.kind, r.id, r.where]), [['task', team, 'Review · Codex']], 'inside what an AI in the team wrote');
+  assert.deepEqual(find('numbat'), [], 'not the team’s bookkeeping, only what you’d read');
+  const chat = find('platypus');
+  assert.deepEqual(chat.map((r) => [r.kind, r.title, r.where]), [['conversation', 'Weekend plans', 'Conversation']]);
+  assert.deepEqual(find('echidna'), [], 'not tool calls in a conversation');
+  assert.deepEqual(find('bilby').map((r) => [r.kind, r.id, r.title, r.where]), [['file', report, 'src/bilby-card.js', 'Changed by “Animal report”']]);
+  assert.deepEqual(find('koala').map((r) => [r.kind, r.title, r.where]), [['automation', 'Morning digest', 'Automation prompt']]);
+  // % and _ are only themselves, not wildcards.
+  assert.deepEqual(find('0% qx').map((r) => r.title), ['Progress: 100% qx_zv']);
+  assert.deepEqual(find('x_z').map((r) => r.title), ['Progress: 100% qx_zv']);
+  assert.deepEqual(find('qx%zv'), [], '% matches only a %');
+  assert.deepEqual(find('qx__v'), [], '_ matches only a _');
+  assert.ok(find('%%').every((r) => /%%/.test(`${r.title} ${r.snippet ?? ''}`)), 'a search for %% matches only text with %%');
+  assert.deepEqual(find('a'), [], 'two letters at least');
+  assert.equal(snippet('abc', 'zzz'), null);
+  assert.ok(find('x'.repeat(500)).length === 0, 'a long search is cut, not an error');
+});

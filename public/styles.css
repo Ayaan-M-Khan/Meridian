@@ -548,6 +548,8 @@ td.na { color: var(--text-3); }
 .tl.skipped { opacity: 0.6; }
 .tl-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 13px; min-height: 26px; }
 .tl-meta { margin-left: auto; font-size: 12px; color: var(--text-2); }
+.tl-meta.warn-text { color: var(--warn); }
+.input.mono { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: 13px; }
 .tl-out details { margin-top: 6px; }
 .tl-out summary { cursor: pointer; font-size: 12.5px; color: var(--accent-ink); }
 .tl-md { margin-top: 8px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--bg); border: 1px solid var(--border); font-size: 13px; max-height: 280px; overflow-y: auto; }
@@ -1283,6 +1285,14 @@ a.wb-si:hover, button.wb-si:hover { background: var(--surface-2); color: var(--t
 .pal-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pal-hint { margin-left: auto; font-size: 12px; color: var(--text-3); white-space: nowrap; }
 .pal-none { padding: 14px 10px; font-size: 13px; color: var(--text-3); }
+/* Matches inside results, conversations and files: a name, then the text around the match. */
+.pal-group { padding: 10px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--text-3); }
+.pal-item.found { align-items: flex-start; }
+.pal-item.found .pal-ico { margin-top: 1px; }
+.pal-item.found .pal-label { flex: 1; white-space: normal; display: flex; flex-direction: column; gap: 2px; }
+.pal-item.found .pal-hint { max-width: 38%; overflow: hidden; text-overflow: ellipsis; }
+.pal-sub { font-size: 12px; line-height: 1.45; color: var(--text-3); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.pal mark { background: color-mix(in srgb, var(--warn) 30%, transparent); color: var(--text); border-radius: 3px; padding: 0 1px; }
 .pal-foot { display: flex; gap: 16px; padding: 8px 14px; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--text-3); }
 .pal-foot kbd { margin-right: 3px; }
 
@@ -1604,6 +1614,24 @@ pre.diff .dd { background: var(--err-dim); }
 pre.diff .dh { color: var(--text-3); background: var(--surface-2); padding-block: 2px; }
 pre.diff .dm { color: var(--text-3); font-style: italic; }
 pre.diff:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* Good / Not good on an AI's work: steers Automatic for that kind of request. */
+.rate-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.rate-row > span { margin-right: 2px; }
+.rate-btn svg { width: 13px; height: 13px; }
+.rate-btn.down svg { transform: rotate(180deg); }
+.rate-btn[aria-pressed="true"] { background: var(--ok-dim); color: var(--ok); border-color: transparent; }
+.rate-btn.down[aria-pressed="true"] { background: var(--err-dim); color: var(--err); }
+.rated { display: inline-flex; gap: 10px; justify-content: flex-end; }
+.rated > span { display: inline-flex; align-items: center; gap: 3px; font-variant-numeric: tabular-nums; }
+.rated svg { width: 12px; height: 12px; }
+.rated .good svg { color: var(--ok); }
+.rated .poor svg { color: var(--err); transform: rotate(180deg); }
+
+/* An AI team's check: what it printed, and the question when it waits for your OK. */
+pre.check-out { margin-top: 8px; max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.check-ask { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.check-ask .grow { flex: 1 1 260px; min-width: 0; }
 
 .retry-with { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .retry-with .input { width: auto; max-width: 230px; min-height: 30px; }
