@@ -3399,28 +3399,51 @@ function allRatings(rt, demo) {
     return `<div class="lineup-label rate-list-head"><span>Your latest ratings</span>${more}</div><div class="route-list">${rt.recent.map((x) => ratingItem(x)).join('')}</div>`;
   }
   const f = all.filter;
-  const filtered = Boolean(f.engine || f.value);
+  const filtered = Boolean(f.engine || f.value || f.kind);
   const left = all.total - all.rows.filter((x) => !x.removed).length;
   const engines = all.engines ?? [];
   const pick = engines.length > 1 || f.engine
     ? `<select class="input rate-filter-ai" data-action-change="ratings-filter-engine" aria-label="Which AI’s ratings"><option value="">Every AI</option>${engines.map((e) => `<option value="${esc(e.id)}"${f.engine === e.id ? ' selected' : ''}>${esc(e.label)} (${e.n})</option>`).join('')}</select>`
     : '';
+  const kinds = all.kinds_rated ?? [];
+  const kindPick = kinds.length > 1 || f.kind
+    ? `<select class="input rate-filter-ai" data-action-change="ratings-filter-kind" aria-label="Which kind of work"><option value="">Every kind of work</option>${kinds.map((k) => `<option value="${esc(k.kind)}"${f.kind === k.kind ? ' selected' : ''}>${esc(k.label)} (${k.n})</option>`).join('')}</select>`
+    : '';
+  const csv = all.total ? `<button type="button" class="btn small ghost rate-csv" data-action="ratings-csv" title="${esc(filtered ? 'Download the ratings shown, as a spreadsheet file' : 'Download all your ratings, as a spreadsheet file')}">${ICON.download}Download CSV</button>` : '';
   const seg = `<div class="seg" role="group" aria-label="Which ratings">${[['', 'All'], ['good', 'Good'], ['poor', 'Not good']].map(([v, t]) => `<button type="button" class="seg-btn" data-action="ratings-filter-value" data-value="${v}" aria-pressed="${(f.value ?? '') === v}">${t}</button>`).join('')}</div>`;
   return `<div class="lineup-label rate-list-head"><span id="all-ratings-title" tabindex="-1">${filtered ? 'Matching ratings' : 'All your ratings'} · ${all.total}</span><button class="link" data-action="ratings-all-close">Done</button></div>
-    <div class="rate-filter">${pick}${seg}</div>
+    <div class="rate-filter">${pick}${kindPick}${seg}${csv}</div>
     ${all.rows.length ? `<div class="route-list rate-all">${all.rows.map((x) => ratingItem(x, true)).join('')}</div>` : `<p class="muted small">${filtered ? 'None of your ratings match.' : 'No ratings left.'}</p>`}
     ${left > 0 ? `<div class="form-actions"><button class="btn small ghost" data-action="ratings-more">Show ${Math.min(50, left)} more</button></div>` : ''}`;
 }
 
 /** Loads the full list (from the start, or the next page), keeping the filter. */
 async function loadAllRatings(more = false) {
-  const f = S.allRatings?.filter ?? { engine: null, value: null };
+  const f = S.allRatings?.filter ?? { engine: null, value: null, kind: null };
   const kept = more ? S.allRatings?.rows ?? [] : [];
   const q = new URLSearchParams({ offset: String(kept.filter((x) => !x.removed).length), limit: '50' });
   if (f.engine) q.set('engine', f.engine);
   if (f.value) q.set('value', f.value);
+  if (f.kind) q.set('kind', f.kind);
   const r = await api(`/api/ratings?${q}`);
-  S.allRatings = { rows: [...kept, ...r.rows], total: r.total, engines: r.engines, filter: f };
+  S.allRatings = { rows: [...kept, ...r.rows], total: r.total, engines: r.engines, kinds_rated: r.kinds_rated, filter: f };
+}
+
+/**
+ * Good above the line and Not good below it, for each of the last six months. Months with none show only the line.
+ * Hovering a month gives its counts; a table reads the same to a screen reader.
+ */
+function ratingMonths(months) {
+  if (!months?.some((m) => m.up || m.down)) return '';
+  const max = Math.max(1, ...months.flatMap((m) => [m.up, m.down]));
+  const name = (m, style = 'short') => new Date(`${m}-01T00:00:00Z`).toLocaleDateString(undefined, { month: style, year: style === 'long' ? 'numeric' : undefined, timeZone: 'UTC' });
+  const cols = months.map((m) => `<div class="rm-col" title="${esc(`${name(m.month, 'long')}: ${m.up} Good, ${m.down} Not good`)}">
+      <div class="rm-up">${m.up ? `<i style="height:${(100 * m.up) / max}%"></i>` : ''}</div>
+      <div class="rm-down">${m.down ? `<i style="height:${(100 * m.down) / max}%"></i>` : ''}</div>
+      <span class="rm-label">${esc(name(m.month))}</span></div>`).join('');
+  return `<div class="rate-months"><div class="lineup-label rate-list-head"><span>By month</span><span class="rm-legend" aria-hidden="true"><span><i class="good"></i>Good</span><span><i class="poor"></i>Not good</span></span></div>
+    <div class="rm-chart${months.some((m) => m.down) ? '' : ' no-down'}" aria-hidden="true">${cols}</div>
+    <table class="sr-only"><caption>Your ratings by month</caption><thead><tr><th>Month</th><th>Good</th><th>Not good</th></tr></thead><tbody>${months.map((m) => `<tr><td>${esc(name(m.month, 'long'))}</td><td>${m.up}</td><td>${m.down}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 /** An AI's page: how you've rated its work, and how that leans Automatic for it. */
@@ -3438,6 +3461,7 @@ function toolRatingsCard(engine) {
     : `<p class="muted small">None of these ratings are from the last ${d.window_days} days, so they don’t lean Automatic now.</p>`;
   const reasons = d.reasons.length ? `<p class="small rate-reasons"><span class="faint">What you said was wrong:</span> ${d.reasons.map((r) => `<b>${esc(r.label)}</b>${r.n > 1 ? ` <span class="faint">(${r.n})</span>` : ''}`).join(' · ')}</p>` : '';
   return `<section class="card">${head(`<span class="aside">${d.up} Good · ${d.down} Not good</span>`)}
+    ${ratingMonths(d.months)}
     ${d.steer ? '' : '<div class="callout inline rate-off">Your ratings aren’t steering Automatic right now. <a href="#settings">Turn it back on in Settings → Smart routing.</a></div>'}
     <div class="rate-card">
       <div class="min0"><div class="lineup-label">How they lean Automatic · last ${d.window_days} days</div>${kinds}${reasons}</div>
@@ -4660,6 +4684,24 @@ const ACTIONS = {
     ($(`[data-action="rating-remove"][data-id="${r.rating?.id}"]`) ?? $('#all-ratings-title'))?.focus();
     toast('Rating put back');
   },
+  /** Downloads the ratings the list shows (all of them, or the filtered ones) as a CSV file. */
+  async 'ratings-csv'(el) {
+    const f = S.allRatings?.filter ?? {};
+    const q = new URLSearchParams();
+    for (const k of ['engine', 'value', 'kind']) if (f[k]) q.set(k, f[k]);
+    el.disabled = true;
+    try {
+      const res = await fetch(`/api/ratings/export?${q}`, { headers: { 'x-acc-request': '1' } });
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? 'Couldn’t make the file. Try again.');
+      const name = /filename="([\w.-]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'meridian-ratings.csv';
+      saveFile(name, await res.blob());
+      toast('Saved your ratings as a CSV file');
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      el.disabled = false;
+    }
+  },
   /** Filters the full list to Good or Not good. */
   async 'ratings-filter-value'(el) {
     if (!S.allRatings) return;
@@ -4909,16 +4951,16 @@ async function onChange(e) {
     redrawCloudSync();
     return;
   }
-  if (act === 'ratings-filter-engine') {
+  if (act === 'ratings-filter-engine' || act === 'ratings-filter-kind') {
     if (!S.allRatings) return;
-    S.allRatings.filter = { ...S.allRatings.filter, engine: el.value || null };
+    S.allRatings.filter = { ...S.allRatings.filter, [act === 'ratings-filter-kind' ? 'kind' : 'engine']: el.value || null };
     try {
       await loadAllRatings();
     } catch (err) {
       return toast(err.message, true);
     }
     renderPage();
-    $('[data-action-change="ratings-filter-engine"]')?.focus();
+    $(`[data-action-change="${act}"]`)?.focus();
     return;
   }
   if (act === 'pick-thread') {

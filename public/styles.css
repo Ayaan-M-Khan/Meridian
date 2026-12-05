@@ -1785,3 +1785,23 @@ pre.check-out { margin-top: 8px; max-height: 280px; overflow: auto; white-space:
 .wait-what { display: flex; align-items: baseline; gap: 8px; flex: 1 1 220px; }
 .wait-what .link { min-width: 0; max-width: 100%; display: inline-flex; }
 .wait-row .rate-row { margin-top: 0; }
+
+/* 1.20: kind of work filter, CSV, and an AI's ratings by month (Good above the line, Not good below). */
+.rate-filter .rate-csv { margin-left: auto; }
+.rate-months { margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.rm-legend { display: inline-flex; gap: 12px; font-size: 12px; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--text-2); }
+.rm-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.rm-legend i { width: 8px; height: 8px; border-radius: 2px; }
+.rm-legend i.good, .rm-up i { background: var(--ok); }
+.rm-legend i.poor, .rm-down i { background: var(--err); }
+.rm-chart { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; max-width: 520px; }
+.rm-col { display: grid; grid-template-rows: 36px 36px auto; min-width: 0; }
+.rm-up, .rm-down { position: relative; display: flex; justify-content: center; }
+.rm-up { align-items: flex-end; border-bottom: 1px solid var(--border-strong, var(--border)); }
+.rm-down { align-items: flex-start; }
+.rm-up i, .rm-down i { display: block; width: min(22px, 70%); }
+.rm-up i { border-radius: 4px 4px 0 0; margin-bottom: 1px; }
+.rm-down i { border-radius: 0 0 4px 4px; margin-top: 1px; }
+.rm-label { text-align: center; font-size: 11.5px; color: var(--text-3); margin-top: 4px; }
+.rate-months .rate-list-head { max-width: 520px; }
+.rm-chart.no-down .rm-col { grid-template-rows: 44px 0 auto; }

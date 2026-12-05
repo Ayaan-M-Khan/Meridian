@@ -26,7 +26,7 @@ import { cancelRunnerLink, pollRunnerLink, startRunnerLink } from './cloud-link.
 import { cloudStatsView, sendStats, setCloudStats } from './cloud-stats.js';
 import { listProjects, resumeSession } from './projects.js';
 import { CATEGORIES, classify, routeTask } from './router.js';
-import { buildStats, listRatings, ratingById } from './stats.js';
+import { buildStats, isRatingKind, listRatings, ratingById, ratingsCsv } from './stats.js';
 import { createAutomation, deleteAutomation, listAutomations, resumeAutomations, runAutomation, updateAutomation } from './automations.js';
 import { checkForUpdate, installUpdate, updateView } from './updates.js';
 import { APP_VERSION } from './version.js';
@@ -475,12 +475,25 @@ export function apiRoutes(app) {
   });
   /** Clears every rating you've given (Statistics). Automatic goes back to choosing without them. */
   app.delete('/api/ratings', (req, res) => res.json({ ok: true, cleared: clearRatings() }));
-  app.get('/api/ratings', (req, res) => {
-    const engine = req.query.engine ?? null;
+  /** The list's filters, each checked: one of your AIs, Good or Not good, a kind of work. */
+  const ratingFilters = (q) => {
+    const engine = q.engine ?? null;
     if (engine != null && (typeof engine !== 'string' || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(engine))) throw new HttpError(400, 'That isn’t one of your AIs.');
-    const value = req.query.value ?? null;
+    const value = q.value ?? null;
     if (value != null && value !== 'good' && value !== 'poor') throw new HttpError(400, 'Show Good or Not good ratings.');
-    res.json(listRatings({ engine, value, offset: req.query.offset, limit: req.query.limit }));
+    const kind = q.kind ?? null;
+    if (kind != null && !isRatingKind(kind)) throw new HttpError(400, 'That isn’t a kind of work.');
+    return { engine, value, kind };
+  };
+  app.get('/api/ratings', (req, res) => {
+    res.json(listRatings({ ...ratingFilters(req.query), offset: req.query.offset, limit: req.query.limit }));
+  });
+  /** Your ratings as a spreadsheet file (CSV), with the same filters. */
+  app.get('/api/ratings/export', (req, res) => {
+    const csv = ratingsCsv(ratingFilters(req.query));
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="meridian-ratings-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.send(`\uFEFF${csv}`);
   });
   app.delete('/api/ratings/:id', (req, res) => {
     if (!/^\d{1,12}$/.test(req.params.id)) throw new HttpError(400, 'That isn’t a rating.');

@@ -41,21 +41,39 @@ const ENGINE_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
  * work (last 90 days) and its totals. `value` 'good' or 'poor' keeps only Good or Not good. `engines` lists every AI
  * you've rated, for the filter.
  */
-export function listRatings({ engine = null, value = null, offset = 0, limit = 50 } = {}) {
+/** Whether `kind` is a kind of work a rating can count for. */
+export const isRatingKind = (kind) => typeof kind === 'string' && Object.hasOwn(KIND_LABEL, kind);
+
+/** The WHERE clause for the list's filters: one AI, Good or Not good, one kind of work. Unknown values are ignored. */
+function ratingFilter({ engine = null, value = null, kind = null } = {}) {
   const one = typeof engine === 'string' && ENGINE_ID.test(engine) ? engine : null;
   const sign = value === 'good' ? 1 : value === 'poor' ? -1 : null;
-  const off = Math.max(0, Math.min(100_000, Math.trunc(Number(offset)) || 0));
-  const lim = Math.max(1, Math.min(100, Math.trunc(Number(limit)) || 50));
   const conds = [];
   const args = [];
   if (one) conds.push('r.engine = ?') && args.push(one);
   if (sign) conds.push('r.value = ?') && args.push(sign);
-  const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
+  if (isRatingKind(kind)) conds.push("COALESCE(r.category, 'general') = ?") && args.push(kind);
+  return { one, sign, kind: isRatingKind(kind) ? kind : null, where: conds.length ? `WHERE ${conds.join(' AND ')}` : '', args };
+}
+
+/** The last `n` calendar months (UTC) as 'YYYY-MM', oldest first. */
+function lastMonths(n, now = new Date()) {
+  const out = [];
+  for (let i = n - 1; i >= 0; i--) out.push(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1)).toISOString().slice(0, 7));
+  return out;
+}
+
+export function listRatings({ engine = null, value = null, kind = null, offset = 0, limit = 50 } = {}) {
+  const { one, sign, kind: k, where, args } = ratingFilter({ engine, value, kind });
+  const off = Math.max(0, Math.min(100_000, Math.trunc(Number(offset)) || 0));
+  const lim = Math.max(1, Math.min(100, Math.trunc(Number(limit)) || 50));
   const rows = db.prepare(`${RATING_ROWS} ${where} ORDER BY r.at DESC, r.id DESC LIMIT ? OFFSET ?`).all(...args, lim, off).map(ratingRow);
   const total = db.prepare(`SELECT COUNT(*) AS n, SUM(value > 0) AS up, SUM(value < 0) AS down FROM ratings r ${where}`).get(...args);
-  const out = { rows, total: total.n, up: total.up ?? 0, down: total.down ?? 0, offset: off, limit: lim, value: sign ? value : null };
+  const out = { rows, total: total.n, up: total.up ?? 0, down: total.down ?? 0, offset: off, limit: lim, value: sign ? value : null, kind: k };
   out.engines = db.prepare('SELECT engine, COUNT(*) AS n FROM ratings GROUP BY engine ORDER BY n DESC, engine').all()
     .map((r) => ({ id: r.engine, label: ENGINE_LABEL(r.engine), n: r.n }));
+  out.kinds_rated = db.prepare("SELECT COALESCE(category, 'general') AS kind, COUNT(*) AS n FROM ratings GROUP BY 1 ORDER BY n DESC, kind").all()
+    .map((r) => ({ kind: r.kind, label: KIND_LABEL[r.kind] ?? r.kind, n: r.n }));
   if (one) {
     out.engine = { id: one, label: ENGINE_LABEL(one), vendor: ENGINE_VENDOR(one) };
     out.kinds = db.prepare('SELECT category, SUM(value > 0) AS up, SUM(value < 0) AS down FROM ratings WHERE engine = ? AND at >= ? GROUP BY category').all(one, windowStart())
@@ -65,8 +83,34 @@ export function listRatings({ engine = null, value = null, offset = 0, limit = 5
       .map((r) => ({ reason: r.reason, label: REASONS[r.reason] ?? r.reason, n: r.n }));
     out.window_days = WINDOW_DAYS;
     out.steer = getSettings().ratings_steer !== false;
+    // Good and Not good by month, the last six (UTC), for the AI's page.
+    const months = lastMonths(6);
+    const got = new Map(db.prepare('SELECT substr(at, 1, 7) AS m, SUM(value > 0) AS up, SUM(value < 0) AS down FROM ratings WHERE engine = ? AND at >= ? GROUP BY m')
+      .all(one, `${months[0]}-01`).map((r) => [r.m, r]));
+    out.months = months.map((m) => ({ month: m, up: got.get(m)?.up ?? 0, down: got.get(m)?.down ?? 0 }));
   }
   return out;
+}
+
+/**
+ * A spreadsheet cell. Text a spreadsheet would run as a formula (starting =, +, -, @, tab or return) gets a leading
+ * apostrophe, since titles can come from what an AI wrote.
+ */
+const csvCell = (v) => {
+  if (v == null) return '';
+  let s = String(v);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+/** Every rating that matches the filters, newest first, as CSV (up to 100,000). */
+export function ratingsCsv(filters = {}) {
+  const { where, args } = ratingFilter(filters);
+  const rows = db.prepare(`${RATING_ROWS} ${where} ORDER BY r.at DESC, r.id DESC LIMIT 100000`).all(...args).map(ratingRow);
+  const head = ['rated_at_utc', 'ai', 'part', 'kind_of_work', 'rating', 'reason', 'rated_in', 'title'];
+  const lines = rows.map((r) => [r.at, r.engine_label, r.part_label, r.kind, r.value > 0 ? 'Good' : 'Not good', r.reason_label,
+    r.task_id ? 'task' : r.thread_id ? 'conversation' : '', r.title].map(csvCell).join(','));
+  return `${[head.join(','), ...lines].join('\r\n')}\r\n`;
 }
 
 /** One rating as the interface shows it, or null. */
