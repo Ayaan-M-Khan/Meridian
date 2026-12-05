@@ -910,7 +910,35 @@ function hero(d) {
     <div class="hero-top"><div><div class="eyebrow">${esc(new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }))}</div>
       <h2>${esc(greet)}, ${esc(S.user.username)}</h2></div></div>
     ${ask}
+    ${rateNudge(d)}
   </section>`;
+}
+
+/**
+ * Finished work from the last two weeks you haven't rated, as one quiet line on Overview. Not in the demo, and not
+ * once you've turned off "Ask me to rate recent work".
+ */
+function rateNudge(d) {
+  if (d.demo || d.settings?.ratings_ask === false) return '';
+  const since = Date.now() - 14 * 86_400_000;
+  const n = d.tasks.filter((t) => t.to_rate && Date.parse(t.finished_at ?? t.updated_at) >= since).length;
+  if (!n) return '';
+  return `<div class="hero-rate">${ICON.thumb}<span class="grow">${n === 1 ? 'A finished task from the last two weeks is' : `${n} finished tasks from the last two weeks are`} waiting for your rating.</span>
+    <button class="btn small" data-action="open-torate">Rate ${n === 1 ? 'it' : 'them'}</button><button class="btn small ghost" data-action="ratings-ask-off">Don’t ask me</button></div>`;
+}
+
+/** Tasks on the To rate filter, with focus on the filter. */
+function openToRate() {
+  S.taskFilter = 'torate';
+  const focusFilter = () => $('[data-action="task-filter"][data-filter="torate"]')?.focus();
+  if (location.hash === '#tasks') {
+    renderPage();
+    focusFilter();
+  } else {
+    // After the page's own hashchange handler has drawn Tasks.
+    window.addEventListener('hashchange', focusFilter, { once: true });
+    location.hash = '#tasks';
+  }
 }
 
 const TEAM_ORDER = [['planner', 'Plan'], ['builder', 'Build'], ['reviewer', 'Review'], ['debugger', 'Debug']];
@@ -1850,7 +1878,7 @@ const VIEWS = {
               </select></label>`;
           }).join('')}</div>
           <label class="switch summary-switch"><span><span class="switch-label">Let my ratings steer Automatic</span><span class="faint small">Your Good and Not good from the last 90 days lean each kind of work toward the AIs whose work you like, by up to 10%. Off keeps your ratings but stops using them. <a href="#stats">See what they changed</a></span></span><input type="checkbox" data-setting="ratings_steer" ${st.ratings_steer !== false ? 'checked' : ''} ${dis}></label>
-          <label class="switch summary-switch"><span><span class="switch-label">Ask me to rate recent work</span><span class="faint small">Statistics lists up to three tasks from the last two weeks you haven’t rated yet, with Good and Not good beside each.</span></span><input type="checkbox" data-setting="ratings_ask" ${st.ratings_ask !== false ? 'checked' : ''} ${dis}></label>
+          <label class="switch summary-switch"><span><span class="switch-label">Ask me to rate recent work</span><span class="faint small">Overview says when finished work from the last two weeks is waiting for your rating, and Statistics lists up to three of those tasks with Good and Not good beside each.</span></span><input type="checkbox" data-setting="ratings_ask" ${st.ratings_ask !== false ? 'checked' : ''} ${dis}></label>
         </section>
 
         <section class="card span-2"><div class="card-head">${ICON.team}<h3>AI team</h3></div>
@@ -2380,16 +2408,7 @@ function paletteItems() {
   const toRate = real ? d.tasks.filter((t) => t.to_rate).length : 0;
   if (toRate) {
     cmd(`Rate finished work (${toRate})`, () => {
-      S.taskFilter = 'torate';
-      const focusFilter = () => $('[data-action="task-filter"][data-filter="torate"]')?.focus();
-      if (location.hash === '#tasks') {
-        renderPage();
-        focusFilter();
-      } else {
-        // After the page's own hashchange handler has drawn Tasks.
-        window.addEventListener('hashchange', focusFilter, { once: true });
-        location.hash = '#tasks';
-      }
+      openToRate();
     }, { icon: ICON.thumb, hint: 'Tasks you haven’t rated' });
   }
   if (real && (d.automations ?? []).some((a) => !a.manual)) cmd(d.automations_paused ? 'Resume automations' : 'Pause all automations', () => ACTIONS['pause-automations']({}), { icon: d.automations_paused ? ICON.play : ICON.pause });
@@ -4785,7 +4804,10 @@ const ACTIONS = {
     renderPage();
     $(`[data-action="ratings-filter-value"][data-value="${el.dataset.value}"]`)?.focus();
   },
-  /** Statistics stops asking about recent work; Settings → Smart routing turns it back on. */
+  'open-torate'() {
+    openToRate();
+  },
+  /** Statistics and Overview stop asking about recent work; Settings → Smart routing turns it back on. */
   async 'ratings-ask-off'(el) {
     el.disabled = true;
     try {
@@ -4797,8 +4819,8 @@ const ACTIONS = {
     if (S.stats?.ratings) S.stats.ratings.waiting = [];
     if (S.data?.settings) S.data.settings.ratings_ask = false;
     renderPage();
-    $('#ratings-title')?.focus();
-    toast('Statistics won’t ask again. Turn it back on in Settings → Smart routing.');
+    ($('#ratings-title') ?? $('#content'))?.focus();
+    toast('Meridian won’t ask about recent work again. Turn it back on in Settings → Smart routing.');
   },
   /** An AI team that stopped partway: a new attempt that keeps the steps it finished and starts where it stopped. */
   async 'task-resume'(el) {
