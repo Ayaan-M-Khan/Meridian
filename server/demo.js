@@ -3,6 +3,7 @@ import { DEFAULT_SETTINGS } from './db.js';
 import { lastNDays, startOfUtcMonth, utcDay } from './util.js';
 import { nextRun } from './automations.js';
 import { updateView } from './updates.js';
+import { projectRatings } from './projects.js';
 
 /** Sample statistics in the same shape as buildStats(), for demo mode. */
 export function demoStats(now = new Date()) {
@@ -98,7 +99,7 @@ export function demoProjects(now = new Date()) {
   };
   const item = (task_id, kind, app, name, status, from, to, tokens, model, resume) => ({
     task_id, kind, app, name, status, started_at: ago(from), last_at: ago(to), tokens, model,
-    resume: resume ? { command: resume } : null, resume_why: null,
+    resume: resume ? { command: resume } : null, resume_why: null, rated: null, rate: null,
   });
   const project = (name, folder, list) => {
     const items = [...list].sort((a, b) => b.last_at.localeCompare(a.last_at));
@@ -113,7 +114,7 @@ export function demoProjects(now = new Date()) {
     return {
       key: folder.toLowerCase(), name, folder, exists: true,
       sessions: items.filter((i) => i.kind === 'session').length, tasks: items.filter((i) => i.kind === 'task').length,
-      tokens: tokens.length ? tokens.reduce((x, y) => x + y, 0) : null, running: items.some((i) => i.status === 'running'),
+      tokens: tokens.length ? tokens.reduce((x, y) => x + y, 0) : null, running: items.some((i) => i.status === 'running'), ratings: projectRatings(items),
       last_at: items[0].last_at, first_at: items.map((i) => i.started_at).sort()[0],
       apps: [...apps.values()].sort((x, y) => y.sessions - x.sessions || y.last_at.localeCompare(x.last_at)),
       items, more: 0, open_task_id: items[0].task_id,
@@ -128,7 +129,7 @@ export function demoProjects(now = new Date()) {
         item(14, 'session', APP.cx, 'Fix the flaky checkout test', 'completed', 60 * 26, 60 * 25, 640_200, 'gpt-5-codex', 'codex resume 0198b2e4-91aa-7c03-8f5d-2a7b6c0e1f49'),
       ]),
       project('website', 'C:\\Users\\alex\\projects\\website', [
-        item(13, 'task', APP.team, 'Add a dark mode toggle to the website', 'completed', 96, 81, null, null, null),
+        { ...item(13, 'task', APP.team, 'Add a dark mode toggle to the website', 'completed', 96, 81, null, null, null), rated: { up: 2, down: 0 } }, // as on Tasks
         item(15, 'session', APP.cc, 'Hero image and contact form', 'completed', 60 * 3 + 40, 60 * 3, 1_204_500, 'claude-sonnet-5-5', 'claude --resume 2b9e4c71-0d8f-4a36-b1e5-7c3a9f0d6e28'),
       ]),
       // Copilot CLI doesn't always record tokens: the project's total leaves them out rather than counting zero.

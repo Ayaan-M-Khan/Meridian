@@ -14,6 +14,7 @@ import { db } from './db.js';
 import { adapters } from './adapters/index.js';
 import { openConsole, IS_WIN } from './local/cli.js';
 import { HttpError } from './util.js';
+import { finishedRate } from './automations.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_ITEMS = 40;
@@ -97,6 +98,17 @@ const sumNullable = (values) => {
   return known.length ? known.reduce((x, y) => x + y, 0) : null;
 };
 
+/** Your ratings of a project's work: tasks you rated Good, ones with a Not good (any part), and finished ones not rated yet. */
+export function projectRatings(items) {
+  const out = { good: 0, poor: 0, to_rate: 0 };
+  for (const i of items) {
+    if (i.rated?.up && !i.rated.down) out.good++;
+    else if (i.rated?.down) out.poor++;
+    else if (i.rate && !i.rated) out.to_rate++;
+  }
+  return out;
+}
+
 /** Every project, newest activity first. Sessions whose folder wasn't recorded are grouped last. */
 export function listProjects() {
   const rows = db.prepare(
@@ -119,6 +131,9 @@ export function listProjects() {
     g.rows.push({ r, d });
     groups.set(key, g);
   }
+  // How you rated each task (any part of it). A finished task you haven't rated asks how it was, right in its project.
+  const ratedBy = new Map(db.prepare('SELECT task_id, SUM(value > 0) AS up, SUM(value < 0) AS down FROM ratings WHERE task_id IS NOT NULL GROUP BY task_id').all()
+    .map((x) => [x.task_id, { up: Number(x.up), down: Number(x.down) }]));
   const projects = [...groups.values()].map((g) => {
     const exists = g.folder ? isDir(g.folder) : false;
     const items = g.rows
@@ -127,6 +142,8 @@ export function listProjects() {
         const app = appOf(r);
         const res = resumeInfo(r, r.adapter);
         const ok = res.ok && exists;
+        const rated = r.kind === 'session' ? null : ratedBy.get(r.id) ?? null;
+        const rate = r.kind === 'session' ? null : finishedRate(r);
         return {
           task_id: r.id,
           kind: r.kind === 'session' ? 'session' : 'task',
@@ -139,6 +156,8 @@ export function listProjects() {
           model: typeof d?.model === 'string' ? d.model : null,
           resume: ok ? { command: res.command } : null,
           resume_why: ok ? null : r.kind === 'session' ? (res.ok ? 'Its folder no longer exists.' : res.reason) : null,
+          rated,
+          rate, // the part to ask about once it finished, with your rating of it so far
         };
       });
     const apps = new Map();
@@ -157,6 +176,7 @@ export function listProjects() {
       tasks: items.filter((i) => i.kind === 'task').length,
       tokens: sumNullable(items.map((i) => i.tokens)),
       running: items.some((i) => i.status === 'running'),
+      ratings: projectRatings(items),
       last_at: items[0]?.last_at ?? null,
       first_at: items.map((i) => i.started_at).filter(Boolean).sort()[0] ?? null,
       apps: [...apps.values()].sort((x, y) => y.sessions - x.sessions || (y.last_at ?? '').localeCompare(x.last_at ?? '')),

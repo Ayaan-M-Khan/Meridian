@@ -1981,7 +1981,7 @@ function projectCard(p, searching) {
   const first = firstProjectKey();
   const open = searching || (S.projectOpen ? S.projectOpen.has(p.key) : p.key === first);
   const apps = p.apps.map((a) => `<span class="proj-app" title="${esc(a.name)}: ${esc(plural(a.sessions, a.id === 'team' || a.id === 'claude-api' ? 'task' : 'session'))}">${logo({ adapter: a.id, vendor: a.vendor, name: a.name }, 'xs')}<span class="num">${a.sessions}</span></span>`).join('');
-  const facts = [plural(p.sessions, 'session'), p.tasks ? plural(p.tasks, 'Meridian task') : null, p.tokens != null ? `${fmtNum(p.tokens)} tokens` : null, p.last_at ? `active ${rel(p.last_at)}` : null].filter(Boolean).join(' · ');
+  const facts = [plural(p.sessions, 'session'), p.tasks ? plural(p.tasks, 'Meridian task') : null, p.tokens != null ? `${fmtNum(p.tokens)} tokens` : null, p.last_at ? `active ${rel(p.last_at)}` : null, projectRatingsText(p.ratings)].filter(Boolean).join(' · ');
   const tags = `${p.running ? ' <span class="tag accent">Active now</span>' : ''}${p.folder && !p.exists ? ' <span class="tag">Folder gone</span>' : ''}`;
   return `<section class="card proj${open ? ' open' : ''}">
     <button class="proj-head" data-action="project-toggle" data-key="${esc(p.key)}" aria-expanded="${open}">
@@ -2000,13 +2000,20 @@ function projectCard(p, searching) {
   </section>`;
 }
 
+/** Your ratings of a project's Meridian tasks, for its card: "2 rated Good · 1 to rate". */
+function projectRatingsText(r) {
+  if (!r) return null;
+  return [r.good ? `${r.good} rated Good` : null, r.poor ? `${r.poor} rated Not good` : null, r.to_rate ? `${r.to_rate} to rate` : null].filter(Boolean).join(' · ') || null;
+}
+
 function projectItem(i) {
   const st = i.kind === 'session' ? SESSION_STATUS[i.status] ?? SESSION_STATUS.completed : TASK_STATUS[i.status] ?? TASK_STATUS.completed;
   const sub = [i.app.name, i.last_at ? rel(i.last_at) : null, i.tokens != null ? `${fmtNum(i.tokens)} tokens` : null, i.model].filter(Boolean).join(' · ');
   return `<div class="row proj-item">
     ${logo({ adapter: i.app.id, vendor: i.app.vendor, name: i.app.name }, 'xs')}
-    <div class="row-main"><button class="link proj-item-title" data-action="open-task" data-id="${i.task_id}">${esc(i.name)}</button>
-      <div class="row-sub">${esc(sub)}${i.resume_why ? ` · <span class="faint" title="${esc(i.resume_why)}">can’t be resumed</span>` : ''}</div></div>
+    <div class="row-main"><button class="link proj-item-title" data-action="open-task" data-id="${i.task_id}">${esc(i.name)}</button>${ratedMark(i.rated)}
+      <div class="row-sub">${esc(sub)}${i.resume_why ? ` · <span class="faint" title="${esc(i.resume_why)}">can’t be resumed</span>` : ''}</div>
+      ${i.rate && !S.data.demo && (!i.rated || S.ratedHere?.has(String(i.task_id))) ? rateRow(i.task_id, i.rate.part, i.rate.engine, i.rate.engine_label, i.rate.current) : ''}</div>
     <div class="row-end">${pill(st.pill, st.label)}${!i.resume ? '' : S.data.demo ? `<button class="btn small" disabled title="Demo data is read-only. With your own sessions this runs ${esc(i.resume.command)} in the project’s folder.">${ICON.play}Resume</button>`
       : `<button class="btn small" data-action="resume-session" data-id="${i.task_id}" title="Runs ${esc(i.resume.command)} in the project’s folder">${ICON.play}Resume</button>`}</div>
   </div>`;
@@ -3524,6 +3531,10 @@ function noteTaskRated(id, ratings) {
   const same = (r) => { if (r) r.current = ratings?.[`${r.part}:${r.engine}`] ?? null; };
   for (const a of S.data?.automations ?? []) if (String(a.last_task?.id) === String(id)) same(a.last_task.rate);
   for (const n of S.data?.notifications ?? []) if (String(n.task_id) === String(id)) same(n.rate);
+  // Projects asks only about work you haven't rated, but keeps asking about what you just rated, so you can still
+  // change your mind or say why; its counts catch up when it next reloads (every 30 seconds while open).
+  (S.ratedHere ??= new Set()).add(String(id));
+  for (const p of S.projects?.projects ?? []) for (const i of p.items) if (String(i.task_id) === String(id)) same(i.rate);
   const t = S.data?.tasks?.find((x) => String(x.id) === String(id));
   if (!t) return;
   const vals = Object.values(ratings ?? {});
