@@ -40,7 +40,8 @@ async function getPages(path, params, key, fetchImpl = fetch) {
     if (page) qs.set('page', page);
     let res;
     try {
-      res = await fetchImpl(`${BASE}${path}?${qs}`, { headers: { Authorization: `Bearer ${key}` } });
+      // A stuck connection gives up after 30 s, and the key is never sent on to another address.
+      res = await fetchImpl(`${BASE}${path}?${qs}`, { headers: { Authorization: `Bearer ${key}` }, redirect: 'error', signal: AbortSignal.timeout(30_000) });
     } catch {
       throw new AdapterError('Could not reach api.openai.com. Check the network connection.');
     }

@@ -5,6 +5,31 @@ export const NOTE_MAX = 4000;
 
 /** Quiet hours for desktop pop-ups, as "from-to" in whole local hours ("22-7" is 10 pm to 7 am). */
 export const QUIET_HOURS = ['off', '21-7', '22-7', '23-8', '22-9'];
+
+/** Your tags on a task: at most 5, each 1–24 letters, digits, spaces, - or _. Never sent to an AI. */
+export const TAG_MAX = 5;
+const TAG_RE = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,23}$/u;
+/** Cleans a list of tags (trimmed, spaces collapsed, duplicates ignoring case dropped). Throws on anything else. */
+export function cleanTags(tags) {
+  if (!Array.isArray(tags)) throw new HttpError(400, 'Tags are a list.');
+  const out = [];
+  for (const raw of tags) {
+    if (typeof raw !== 'string') throw new HttpError(400, 'A tag is text.');
+    const t = raw.trim().replace(/\s+/g, ' ');
+    if (!TAG_RE.test(t)) throw new HttpError(400, 'A tag is 1–24 letters, digits, spaces, - or _, starting with a letter or digit.');
+    if (!out.some((x) => x.toLowerCase() === t.toLowerCase())) out.push(t);
+  }
+  if (out.length > TAG_MAX) throw new HttpError(400, `Up to ${TAG_MAX} tags on a task.`);
+  return out;
+}
+/** Tags read back from the database or a backup: whatever's there, only what cleanTags would keep. */
+export function storedTags(v) {
+  try {
+    return cleanTags(typeof v === 'string' ? JSON.parse(v) : []);
+  } catch {
+    return [];
+  }
+}
 /** True when `at` (local time) falls inside the quiet hours `spec`. Anything not in QUIET_HOURS is never quiet. */
 export function inQuietHours(spec, at = new Date()) {
   if (!QUIET_HOURS.includes(spec) || spec === 'off') return false;

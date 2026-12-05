@@ -9,7 +9,7 @@
 import { db, tx, getSettings, setRaw, addEvent } from './db.js';
 import { adapters } from './adapters/index.js';
 import { encrypt } from './crypto.js';
-import { HttpError, NOTE_MAX, nowIso } from './util.js';
+import { HttpError, NOTE_MAX, nowIso, storedTags } from './util.js';
 import { cleanSchedule, nextRun } from './automations.js';
 import { PARTS, REASONS, forgetRatings, rateable } from './ratings.js';
 
@@ -140,7 +140,11 @@ export function restoreBackup(b, { keep = [] } = {}) {
     const tasks = arr(b.tasks, 'tasks').filter((t) => ids.has(t.integration_id) && t.kind !== 'session');
     // A task that was running when the backup was made isn't running now.
     // A pin is 1 or nothing, and a note is text of at most NOTE_MAX characters, whatever the file says.
-    const clean = (t) => ({ ...t, pinned: t.pinned === 1 ? 1 : null, note: typeof t.note === 'string' && t.note.trim() ? t.note.slice(0, NOTE_MAX) : null });
+    // Tags are only what cleanTags keeps; a reminder isn't brought back (it would go off at once or at an old time).
+    const clean = (t) => {
+      const tags = storedTags(t.tags);
+      return { ...t, pinned: t.pinned === 1 ? 1 : null, note: typeof t.note === 'string' && t.note.trim() ? t.note.slice(0, NOTE_MAX) : null, tags: tags.length ? JSON.stringify(tags) : null, remind_at: null };
+    };
     insertRows('tasks', tasks.map((t) => clean(t.status === 'running' || t.status === 'queued'
       ? { ...t, status: 'failed', error: 'Was still running when this backup was made.', finished_at: t.finished_at ?? now }
       : t)));

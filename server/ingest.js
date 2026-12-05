@@ -96,9 +96,19 @@ export function announce(integration, taskId, t, { quiet = false } = {}) {
   }
 }
 
+/** Called with (taskId, task) when a task you started finishes or fails (not when you cancel it): automation chains. */
+export const finishedHooks = [];
+
 /** The alert for a background or AI team task you started, when it finishes or fails. */
 export function notifyMine(taskId, t, label) {
   if (t.status !== 'completed' && t.status !== 'failed') return;
+  for (const hook of finishedHooks) {
+    try {
+      hook(taskId, t);
+    } catch (err) {
+      console.error('[acc] finished hook:', err);
+    }
+  }
   const ok = t.status === 'completed';
   const preview = String((ok ? t.result : t.error) ?? '').replace(/[#*`>_-]+/g, ' ').replace(/\s+/g, ' ').trim();
   notify({

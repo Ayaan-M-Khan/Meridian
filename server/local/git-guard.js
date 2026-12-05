@@ -54,7 +54,7 @@ exit 0
 export function repositoryHooks(folder) {
   if (!folder) return [];
   // GIT_CONFIG_COUNT=0: the repository's own settings, not a check already in this environment.
-  const git = (args) => spawnSync('git', args, { cwd: folder, encoding: 'utf8', windowsHide: true, env: { ...process.env, GIT_CONFIG_COUNT: '0' } });
+  const git = (args) => spawnSync('git', args, { cwd: folder, encoding: 'utf8', windowsHide: true, timeout: 10_000, env: { ...process.env, GIT_CONFIG_COUNT: '0' } });
   try {
     let dir = git(['config', '--get', 'core.hooksPath']).stdout?.trim();
     if (dir) dir = path.resolve(git(['rev-parse', '--show-toplevel']).stdout?.trim() || folder, dir.replace(/^~(?=[\\/])/, os.homedir()));

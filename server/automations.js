@@ -10,6 +10,7 @@
  */
 import { db, getSettings, notify } from './db.js';
 import { startClaudeTask } from './runner.js';
+import { finishedHooks } from './ingest.js';
 import { cleanFolder, startTeamTask } from './team.js';
 import { HttpError, nowIso } from './util.js';
 import { mainRateable, ratingOf } from './ratings.js';
@@ -142,6 +143,8 @@ const view = (r) => {
     // You skipped its next run: the one it would have had from now is earlier than the one it has.
     skipped: Boolean(r.enabled && r.next_run_at && schedule.every !== 'once' && schedule.every !== 'manual' && (nextRun(schedule)?.toISOString() ?? '') < r.next_run_at),
     run_ratings: runRatings(r.id),
+    // Chained: the automation that runs when one of this one's runs completes.
+    then: (() => { const t = r.then_id ? db.prepare('SELECT id, name FROM automations WHERE id = ?').get(r.then_id) : null; return t ? { id: t.id, name: t.name } : null; })(),
     // Its runs Meridian still has, newest first (the latest 50), for its History.
     run_ids: db.prepare('SELECT task_id FROM automation_runs WHERE automation_id = ? ORDER BY task_id DESC LIMIT 50').all(r.id).map((x) => x.task_id),
   };
@@ -161,8 +164,63 @@ export function createAutomation(input) {
   const { lastInsertRowid } = db
     .prepare('INSERT INTO automations(name, prompt, mode, folder, schedule, enabled, next_run_at, created_at) VALUES(?, ?, ?, ?, ?, 1, ?, ?)')
     .run(a.name, a.prompt, a.mode, a.folder, JSON.stringify(a.schedule), next, now);
+  if ('then_id' in input) setChain(lastInsertRowid, input.then_id);
   return view(row(lastInsertRowid));
 }
+
+const CHAIN_MAX = 5; // automations one finished run can set off in a row
+
+/**
+ * "Then run": when one of this automation's runs completes, another automation starts. null removes it. Refused when
+ * it would come back round to this one (a loop) or the chain would be longer than CHAIN_MAX.
+ */
+function setChain(id, thenId) {
+  if (thenId == null) {
+    db.prepare('UPDATE automations SET then_id = NULL WHERE id = ?').run(Number(id));
+    return;
+  }
+  if (!Number.isInteger(thenId) || thenId <= 0) throw new HttpError(400, 'Choose one of your automations to run next.');
+  if (thenId === Number(id)) throw new HttpError(400, 'An automation can’t run itself next.');
+  row(thenId); // it exists
+  // How many come before this one (the longest way in), and how many after: the whole chain stays short.
+  const before = (at, seen = new Set()) => {
+    if (seen.has(at)) return CHAIN_MAX;
+    seen.add(at);
+    const ins = db.prepare('SELECT id FROM automations WHERE then_id = ? AND id != ?').all(at, Number(id));
+    return ins.length ? 1 + Math.max(...ins.map((r) => before(r.id, seen))) : 0;
+  };
+  let after = 0;
+  for (let at = thenId; at != null && after <= CHAIN_MAX; after++) {
+    if (at === Number(id)) throw new HttpError(400, 'That would make a loop: the chain comes back round to this automation.');
+    at = db.prepare('SELECT then_id FROM automations WHERE id = ?').get(at)?.then_id ?? null;
+  }
+  if (before(Number(id)) + 1 + after > CHAIN_MAX) throw new HttpError(400, `A chain can be up to ${CHAIN_MAX} automations long.`);
+  db.prepare('UPDATE automations SET then_id = ? WHERE id = ?').run(thenId, Number(id));
+}
+
+// How far along a chain each run started by one is, so a chain can never run on without end.
+const chainDepth = new Map();
+
+/** A run of an automation completed: start the one it's chained to, unless automations are paused. */
+function runChained(taskId, t) {
+  if (t.status !== 'completed') return;
+  const depth = chainDepth.get(Number(taskId)) ?? 0;
+  chainDepth.delete(Number(taskId));
+  const a = db.prepare('SELECT a.id, a.name, a.then_id FROM automation_runs ar JOIN automations a ON a.id = ar.automation_id WHERE ar.task_id = ?').get(Number(taskId));
+  if (!a?.then_id || depth + 1 >= CHAIN_MAX || getSettings().automations_paused) return;
+  const next = db.prepare('SELECT id, enabled FROM automations WHERE id = ?').get(a.then_id);
+  if (!next?.enabled) return; // its switch is off, or it was a one-time run that's done
+  // After the finishing task has settled, not inside it.
+  setImmediate(() => {
+    try {
+      const r = runAutomation(next.id);
+      if (r.task_id) chainDepth.set(Number(r.task_id), depth + 1);
+    } catch (err) {
+      console.error('[acc] chain:', err.message); // runAutomation has already alerted and noted it on the card
+    }
+  });
+}
+finishedHooks.push(runChained);
 
 export function updateAutomation(id, patch) {
   const cur = row(id);
@@ -175,6 +233,7 @@ export function updateAutomation(id, patch) {
   if (enabled && a.schedule.every === 'once' && !next) throw new HttpError(400, PASSED);
   db.prepare('UPDATE automations SET name = ?, prompt = ?, mode = ?, folder = ?, schedule = ?, enabled = ?, next_run_at = ?, last_error = CASE WHEN ? THEN NULL ELSE last_error END WHERE id = ?')
     .run(a.name, a.prompt, a.mode, a.folder, JSON.stringify(a.schedule), enabled, next, enabled && !cur.enabled ? 1 : 0, cur.id);
+  if ('then_id' in patch) setChain(cur.id, patch.then_id);
   return view(row(cur.id));
 }
 
@@ -211,7 +270,9 @@ export function skipNextRun(id, { undo = false, now = new Date() } = {}) {
 }
 
 export function deleteAutomation(id) {
-  db.prepare('DELETE FROM automations WHERE id = ?').run(row(id).id);
+  const r = row(id);
+  db.prepare('UPDATE automations SET then_id = NULL WHERE then_id = ?').run(r.id); // chains to it end there
+  db.prepare('DELETE FROM automations WHERE id = ?').run(r.id);
 }
 
 /** Starts one run now. Scheduled runs also move the next run forward. */

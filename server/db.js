@@ -193,6 +193,10 @@ addColumns('notifications', [['snoozed_until', 'TEXT']]);
 //   tasks.pinned: 1 for a task you pinned (listed first, kept by the retention clean-up); tasks.note: your own note on it,
 //   never sent to an AI.
 addColumns('tasks', [['pinned', 'INTEGER'], ['note', 'TEXT']]);
+//   tasks.tags: your tags (a JSON list, util.js cleanTags), never sent to an AI; tasks.remind_at: when to remind you.
+addColumns('tasks', [['tags', 'TEXT'], ['remind_at', 'TEXT']]);
+//   automations.then_id: the automation to run when one of this one's runs completes (a chain; no loops).
+addColumns('automations', [['then_id', 'INTEGER']]);
 //   task_changes: the file's checksum as the task left it, its exact earlier text (so Put back can restore it; dropped
 //   after 30 days or once put back), and when it was put back.
 addColumns('task_changes', [['after_hash', 'TEXT'], ['before_text', 'TEXT'], ['restored_at', 'TEXT']]);
@@ -318,6 +322,8 @@ export const DEFAULT_SETTINGS = {
     limit_reached: true,
     connection: true,
     spike: true,
+    reminder: true,
+    digest: true,
   },
 };
 

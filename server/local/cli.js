@@ -166,6 +166,7 @@ export function runCli(cli, args, { input, timeoutMs = 20_000, cwd, env, signal,
       if (stdout.length < 4_000_000) stdout += d;
       if (!onLine) return;
       buf += d;
+      if (buf.length > 8_000_000) buf = ''; // one runaway line without an end is dropped, not kept growing
       let nl;
       while ((nl = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, nl).replace(/\r$/, '');

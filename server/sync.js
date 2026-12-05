@@ -6,6 +6,7 @@ import { evaluateAlerts } from './alerts.js';
 import { maybeRefreshSummary } from './summary.js';
 import { pruneSessions } from './auth.js';
 import { runDueAutomations } from './automations.js';
+import { sendDueReminders, weeklyDigest } from './reminders.js';
 import { maybeCheckForUpdate } from './updates.js';
 import { maybePrune } from './privacy.js';
 import { AdapterError, addDays, nowIso, startOfUtcDay, startOfUtcMonth, utcDay } from './util.js';
@@ -141,7 +142,23 @@ async function runSync(id) {
   }
 }
 
+/** The clock's work first (automations, reminders), so a slow tool sync never makes them late. */
+function onTime() {
+  try {
+    runDueAutomations();
+  } catch (err) {
+    console.error('[acc] automations:', err);
+  }
+  try {
+    sendDueReminders();
+    weeklyDigest();
+  } catch (err) {
+    console.error('[acc] reminders:', err);
+  }
+}
+
 async function tick() {
+  onTime();
   const minutes = getSettings().sync_minutes;
   const due = db
     .prepare('SELECT id, adapter, last_sync_at FROM integrations WHERE enabled = 1')
@@ -152,12 +169,8 @@ async function tick() {
       const every = a.kind === 'local' ? LOCAL_SYNC_MINUTES : minutes;
       return !r.last_sync_at || Date.now() - Date.parse(r.last_sync_at) >= every * 60_000 - 5_000;
     });
-  for (const r of due) await syncIntegration(r.id);
-  try {
-    runDueAutomations();
-  } catch (err) {
-    console.error('[acc] automations:', err);
-  }
+  // Tools sync side by side; each has its own time limit and records its own failure (syncIntegration).
+  await Promise.all(due.map((r) => syncIntegration(r.id)));
   evaluateAlerts();
   try {
     maybePrune();
@@ -180,7 +193,13 @@ async function tick() {
 }
 
 export function startScheduler() {
-  const run = () => tick().catch((err) => console.error('[acc] scheduler:', err));
+  // A tick still syncing when the next minute comes isn't run twice; the clock's work still happens on time.
+  let busy = false;
+  const run = () => {
+    if (busy) return onTime();
+    busy = true;
+    tick().catch((err) => console.error('[acc] scheduler:', err)).finally(() => { busy = false; });
+  };
   run();
   setInterval(run, 60_000).unref();
 }

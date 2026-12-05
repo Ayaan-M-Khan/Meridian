@@ -8,7 +8,7 @@ import { finishedRate, listAutomations } from './automations.js';
 import { updateView } from './updates.js';
 import { resumeInfo } from './projects.js';
 import { isRateReason, rateable } from './ratings.js';
-import { lastNDays, nowIso, rowTokens, startOfUtcMonth, sumField, sumNullable, utcDay } from './util.js';
+import { lastNDays, nowIso, rowTokens, storedTags, startOfUtcMonth, sumField, sumNullable, utcDay } from './util.js';
 
 const ACTIVE_WINDOW_MS = 15 * 60_000;
 
@@ -66,6 +66,8 @@ export function taskViewOf(t, history, durations, adapterOf, now = new Date()) {
     has_result: Boolean(t.result),
     pinned: Boolean(t.pinned),
     note: t.note ?? null, // yours; shown and searched here, never sent to an AI
+    tags: storedTags(t.tags), // yours too, never sent to an AI
+    remind_at: t.remind_at ?? null,
     updated_at: t.updated_at,
     kind: session ? 'session' : t.kind === 'team' ? 'team' : 'task',
     runner: builtin ? t.runner ?? 'claude-api' : null,
@@ -114,7 +116,7 @@ export function buildState(now = new Date()) {
   const taskForRate = db.prepare('SELECT id, status, finished_at, runner, detail, category FROM tasks WHERE id = ?');
   const notifications = db.prepare('SELECT id, kind, severity, title, body, read, created_at, dedupe_key FROM notifications WHERE cleared IS NULL AND (snoozed_until IS NULL OR snoozed_until <= ?) ORDER BY id DESC LIMIT 100').all(nowIso())
     .map(({ dedupe_key, ...n }) => {
-      const m = (n.kind === 'my_task_done' || n.kind === 'task_completed') && /^(?:mine|done):(\d+):/.exec(dedupe_key ?? '');
+      const m = (n.kind === 'my_task_done' || n.kind === 'task_completed' || n.kind === 'reminder') && /^(?:mine|done|remind):(\d+):/.exec(dedupe_key ?? '');
       const t = m ? taskForRate.get(Number(m[1])) : null;
       return t ? { ...n, task_id: t.id, rate: finishedRate(t) } : n;
     });

@@ -1918,3 +1918,35 @@ section.card[id^="set-"]:focus-visible { outline: 2px solid var(--accent); outli
 .snooze > summary::-webkit-details-marker { display: none; }
 .snooze-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 6px; min-width: 170px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); }
 .snooze-menu .btn { justify-content: flex-start; }
+
+/* 1.31: tags, reminders, compare */
+.tag-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 500; color: var(--text-2); background: var(--surface-3); border: 1px solid var(--border); white-space: nowrap; vertical-align: 1px; }
+.tag-chip svg { width: 11px; height: 11px; opacity: 0.7; }
+.tag-chip.sm { padding: 0 7px; font-size: 11px; line-height: 18px; }
+.tag-x { margin-left: 2px; padding: 0 2px; border: 0; background: none; color: var(--text-3); font-size: 14px; line-height: 1; cursor: pointer; border-radius: 4px; }
+.tag-x:hover, .tag-x:focus-visible { color: var(--err); }
+.tag-list { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.tag-add { display: inline-flex; gap: 6px; align-items: center; }
+.tag-add .input { width: 150px; padding-block: 5px; }
+.remind-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.remind-row svg { width: 13px; height: 13px; vertical-align: -2px; margin-right: 4px; }
+.remind-pick { width: auto; min-width: 190px; padding-block: 5px; }
+.tag-filter { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: -4px 0 12px; }
+.tag-filter > .faint { display: inline-flex; align-items: center; gap: 4px; margin-right: 2px; }
+.tag-filter > .faint svg { width: 12px; height: 12px; }
+.sel-tag { display: inline-flex; gap: 6px; align-items: center; }
+.sel-tag .input { width: 110px; padding-block: 4px; }
+.activity .card-head .btn { margin-left: 8px; }
+.cmp { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.cmp-col { padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.cmp-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.cmp-head .link { text-align: left; }
+.cmp-body { max-height: 60vh; overflow: auto; margin-top: 8px; }
+@media (max-width: 820px) { .cmp { grid-template-columns: 1fr; } }
+.chip.small { padding: 3px 10px; font-size: 12px; }
+
+/* 1.31 polish */
+.card.proj { padding: 0; }
+.auto-meta dd svg { width: 12px; height: 12px; vertical-align: -1px; margin-right: 4px; color: var(--text-3); }
+.auto-actions .auto-icons { display: inline-flex; gap: 4px; margin-left: auto; }
+.auto-actions .auto-icons .icon-btn { margin-left: 0; }

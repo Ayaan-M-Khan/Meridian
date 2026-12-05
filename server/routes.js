@@ -8,7 +8,7 @@ import { demoProjects, demoState, demoStats } from './demo.js';
 import { refreshSummary, SUMMARY_KEY_AAD } from './summary.js';
 import { evaluateAlerts } from './alerts.js';
 import { parseUsage, upsertUsage } from './ingest.js';
-import { AdapterError, HttpError, NOTE_MAX, QUIET_HOURS, nowIso } from './util.js';
+import { AdapterError, HttpError, NOTE_MAX, QUIET_HOURS, cleanTags, nowIso } from './util.js';
 import { startClaudeTask, cancelClaudeTask, retryClaudeTask, followUpTask, deleteTask, runningCount } from './runner.js';
 import { putBack, taskChanges } from './changes.js';
 import { ToolInputError } from './assistant-tools.js';
@@ -509,6 +509,33 @@ export function apiRoutes(app) {
     const n = db.prepare('UPDATE tasks SET note = ? WHERE id = ?').run(text, Number(req.params.id)).changes;
     if (!n) throw new HttpError(404, 'That task no longer exists.');
     res.json({ ok: true, note: text });
+  });
+  // Your tags on a task (util.js cleanTags). Like notes, never part of what an AI reads.
+  app.put('/api/tasks/:id/tags', (req, res) => {
+    if (!/^\d{1,12}$/.test(req.params.id)) throw new HttpError(400, 'That isn’t a task.');
+    const tags = cleanTags(req.body?.tags);
+    const n = db.prepare('UPDATE tasks SET tags = ? WHERE id = ?').run(tags.length ? JSON.stringify(tags) : null, Number(req.params.id)).changes;
+    if (!n) throw new HttpError(404, 'That task no longer exists.');
+    res.json({ ok: true, tags });
+  });
+  /**
+   * A reminder about a task: an alert at that time (in the next year), or null to remove it. Checked every minute
+   * while the app runs; one that came due while it was closed is sent when it next starts.
+   */
+  app.put('/api/tasks/:id/remind', (req, res) => {
+    if (!/^\d{1,12}$/.test(req.params.id)) throw new HttpError(400, 'That isn’t a task.');
+    const at = req.body?.at;
+    let iso = null;
+    if (at !== null) {
+      const ms = typeof at === 'string' && at.length <= 40 ? Date.parse(at) : NaN;
+      if (!Number.isFinite(ms)) throw new HttpError(400, 'Choose a date and time.');
+      if (ms <= Date.now() + 30_000) throw new HttpError(400, 'Choose a time that hasn’t passed yet.');
+      if (ms > Date.now() + 366 * 86_400_000) throw new HttpError(400, 'Choose a time within the next year.');
+      iso = new Date(ms).toISOString();
+    }
+    const n = db.prepare('UPDATE tasks SET remind_at = ? WHERE id = ?').run(iso, Number(req.params.id)).changes;
+    if (!n) throw new HttpError(404, 'That task no longer exists.');
+    res.json({ ok: true, remind_at: iso });
   });
   app.get('/api/tasks/:id', (req, res) => {
     const t = db.prepare('SELECT id, description, result, detail, runner, status, category FROM tasks WHERE id = ?').get(Number(req.params.id));

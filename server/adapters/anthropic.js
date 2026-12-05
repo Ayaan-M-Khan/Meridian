@@ -54,7 +54,8 @@ function explain(err) {
   return err;
 }
 
-const client = (apiKey) => new Anthropic({ apiKey, maxRetries: 2 });
+// Usage reports answer quickly; a stuck request gives up after a minute instead of the SDK's 10.
+const client = (apiKey) => new Anthropic({ apiKey, maxRetries: 2, timeout: 60_000 });
 
 export default {
   id: 'anthropic',

@@ -86,6 +86,23 @@ export function evaluateAlerts(now = new Date()) {
         body: `${usd(totalMtd)} of ${usd(s.monthly_ceiling_usd)} so far this month.`,
         dedupe: `ceiling-warn:${month}`,
       });
+    } else {
+      // Ahead of the warning: at this month's daily average so far, the day spending would pass the ceiling. From the
+      // 5th (fewer days say too little), and only when that day is still this month. Once a month.
+      const dayNo = now.getUTCDate();
+      const daysInMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
+      const perDay = totalMtd / dayNo;
+      const passDay = perDay > 0 ? Math.ceil(s.monthly_ceiling_usd / perDay) : Infinity;
+      if (dayNo >= 5 && passDay <= daysInMonth) {
+        const on = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), passDay)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+        notify({
+          kind: 'usage_warning',
+          severity: 'warn',
+          title: `On pace to pass your ceiling around ${on}`,
+          body: `${usd(totalMtd)} so far this month, about ${usd(perDay)} a day; the ceiling is ${usd(s.monthly_ceiling_usd)}.`,
+          dedupe: `ceiling-pace:${month}`,
+        });
+      }
     }
   }
 
