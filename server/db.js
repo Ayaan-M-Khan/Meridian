@@ -244,6 +244,16 @@ db.exec(RATINGS_TABLE);
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_ratings_task_part ON ratings(task_id, part, engine) WHERE task_id IS NOT NULL');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_ratings_reply ON ratings(thread_id, turn) WHERE thread_id IS NOT NULL');
 db.exec('CREATE INDEX IF NOT EXISTS idx_ratings_at ON ratings(at)');
+// Each run an automation started (automations.js), so its card can say how you rated its runs. Kept from 1.27; an
+// automation's last run before that is filled in from last_task_id.
+db.exec(`CREATE TABLE IF NOT EXISTS automation_runs (
+  automation_id INTEGER NOT NULL REFERENCES automations(id) ON DELETE CASCADE,
+  task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  PRIMARY KEY (automation_id, task_id)
+)`);
+db.exec('CREATE INDEX IF NOT EXISTS idx_automation_runs_task ON automation_runs(task_id)');
+db.exec(`INSERT OR IGNORE INTO automation_runs(automation_id, task_id)
+  SELECT a.id, a.last_task_id FROM automations a JOIN tasks t ON t.id = a.last_task_id`);
 
 export function tx(fn) {
   db.exec('BEGIN');

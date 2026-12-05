@@ -2798,6 +2798,12 @@ function upNext(d) {
   return rows.length ? `<div class="rows">${rows.join('')}</div>` : emptyBlock('Nothing is scheduled', 'Queued tasks and your next automation runs appear here.', !d.demo ? '<button class="btn small" data-action="new-automation">New automation</button>' : '');
 }
 
+/** How you rated an automation's runs, for its card: "3 Good · 1 Not good · 2 to rate". Empty when there's nothing. */
+function runRatingsText(r) {
+  if (!r) return '';
+  return [r.good ? `${r.good} Good` : null, r.poor ? `${r.poor} Not good` : null, r.to_rate ? `${r.to_rate} to rate` : null].filter(Boolean).join(' · ');
+}
+
 function autoCard(a) {
   const d = S.data;
   const dis = d.demo ? 'disabled' : '';
@@ -2823,6 +2829,7 @@ function autoCard(a) {
     <dl class="auto-meta">
       <div><dt>Next run</dt><dd>${next}</dd></div>
       <div><dt>Last run</dt><dd>${last ? `<button class="link" data-action="open-task" data-id="${last.id}">${esc(lastStatus?.label ?? last.status)} · ${esc(rel(a.last_run_at))}</button>` : a.last_run_at ? esc(rel(a.last_run_at)) : '<span class="faint">Not yet</span>'}</dd></div>
+      ${runRatingsText(a.run_ratings) ? `<div class="wide"><dt>Your ratings of its runs</dt><dd id="auto-rr-${a.id}">${esc(runRatingsText(a.run_ratings))}</dd></div>` : ''}
     </dl>
     ${last?.rate && !d.demo ? `<div class="auto-rate">${rateRow(last.id, last.rate.part, last.rate.engine, last.rate.engine_label, last.rate.current)}</div>` : ''}
     ${a.last_error ? `<div class="callout warn small">${esc(a.last_error)}</div>` : ''}
@@ -3551,6 +3558,23 @@ function rateRow(taskId, part, engine, label, current) {
 
 /** Keeps a task's row in Tasks in step with its ratings (the To rate filter and the thumb in its row). */
 function noteTaskRated(id, ratings) {
+  // An automation's count of rated runs moves with its last run's rating (the others are counted when it reloads).
+  const bucket = (r) => (r.down ? 'poor' : r.up ? 'good' : 'to_rate');
+  const after = Object.values(ratings ?? {});
+  const now = bucket({ up: after.some((v) => v.value > 0), down: after.some((v) => v.value < 0) });
+  for (const a of S.data?.automations ?? []) {
+    const r = a.last_task?.rate;
+    if (String(a.last_task?.id) !== String(id) || !r || !a.run_ratings) continue;
+    // Before this rating: how the whole task was rated (any part), as Tasks has it, or else its main part.
+    const was = S.data.tasks?.find((x) => String(x.id) === String(id));
+    const before = a.last_task.bucket ?? (was ? bucket(was.rated ?? {}) : bucket({ up: r.current?.value > 0, down: r.current?.value < 0 }));
+    if (before === now) continue;
+    a.run_ratings[before] = Math.max(0, a.run_ratings[before] - 1);
+    a.run_ratings[now]++;
+    a.last_task.bucket = now;
+    const dd = $(`#auto-rr-${a.id}`);
+    if (dd) dd.textContent = runRatingsText(a.run_ratings) || 'None yet';
+  }
   // An automation whose last run this was, and the task's "finished" alerts, show the same rating.
   const same = (r) => { if (r) r.current = ratings?.[`${r.part}:${r.engine}`] ?? null; };
   for (const a of S.data?.automations ?? []) if (String(a.last_task?.id) === String(id)) same(a.last_task.rate);

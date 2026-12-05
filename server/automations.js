@@ -110,6 +110,23 @@ export function finishedRate(t) {
   return { ...main, engine_label, current: ratingOf(t.id, main.part, main.engine) };
 }
 
+/**
+ * How you rated an automation's runs: runs you rated Good, runs with a Not good (any part), and finished ones you
+ * haven't rated. Counts the runs Meridian still has; deleting a task takes it out.
+ */
+function runRatings(automationId) {
+  const out = { good: 0, poor: 0, to_rate: 0 };
+  const runs = db.prepare(`SELECT t.id, t.status, t.finished_at, t.runner, t.detail, t.category,
+      (SELECT SUM(value > 0) FROM ratings WHERE task_id = t.id) AS up, (SELECT SUM(value < 0) FROM ratings WHERE task_id = t.id) AS down
+    FROM automation_runs ar JOIN tasks t ON t.id = ar.task_id WHERE ar.automation_id = ?`).all(automationId);
+  for (const t of runs) {
+    if (t.down) out.poor++;
+    else if (t.up) out.good++;
+    else if (finishedRate(t)) out.to_rate++;
+  }
+  return out;
+}
+
 const view = (r) => {
   const schedule = JSON.parse(r.schedule);
   const last = r.last_task_id ? db.prepare('SELECT id, status, finished_at, runner, detail, category FROM tasks WHERE id = ?').get(r.last_task_id) : null;
@@ -122,6 +139,7 @@ const view = (r) => {
     done: schedule.every === 'once' && !r.enabled && Boolean(r.last_run_at) && !(localTime(schedule.date, schedule.at) > new Date()),
     enabled: Boolean(r.enabled), next_run_at: r.enabled ? r.next_run_at : null, last_run_at: r.last_run_at, last_error: r.last_error,
     last_task: last ? { id: last.id, status: last.status, finished_at: last.finished_at, rate } : null, created_at: r.created_at,
+    run_ratings: runRatings(r.id),
   };
 };
 
@@ -190,6 +208,7 @@ export function runAutomation(id, { scheduled = false, now = new Date() } = {}) 
       : startTeamTask({ goal: r.prompt, mode: r.mode, name: r.name, folder: r.mode === 'team' ? r.folder : null });
     db.prepare('UPDATE automations SET last_run_at = ?, last_task_id = ?, last_error = NULL, next_run_at = ?, enabled = CASE WHEN ? THEN 0 ELSE enabled END WHERE id = ?')
       .run(now.toISOString(), t.id, next, done, r.id);
+    db.prepare('INSERT OR IGNORE INTO automation_runs(automation_id, task_id) VALUES(?, ?)').run(r.id, t.id);
     return { ok: true, task_id: t.id, status: t.status };
   } catch (err) {
     db.prepare('UPDATE automations SET last_run_at = ?, last_error = ?, next_run_at = ?, enabled = CASE WHEN ? THEN 0 ELSE enabled END WHERE id = ?')

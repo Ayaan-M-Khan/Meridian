@@ -865,6 +865,7 @@ th { color: var(--text-3); }
 .auto-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0; padding: 10px 0 0; border-top: 1px solid var(--border-sub); }
 .auto-meta dt { font-size: 11.5px; color: var(--text-3); margin-bottom: 2px; }
 .auto-meta dd { margin: 0; font-size: 12.5px; }
+.auto-meta .wide { grid-column: 1 / -1; }
 .auto-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: auto; }
 .auto-actions .icon-btn { margin-left: auto; width: 28px; }
 .auto-actions .err-text { flex-basis: 100%; }
