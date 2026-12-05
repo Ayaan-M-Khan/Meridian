@@ -7,6 +7,7 @@ import { CATEGORIES } from './router.js';
 import { listAutomations } from './automations.js';
 import { updateView } from './updates.js';
 import { resumeInfo } from './projects.js';
+import { rateable } from './ratings.js';
 import { lastNDays, nowIso, rowTokens, startOfUtcMonth, sumField, sumNullable, utcDay } from './util.js';
 
 const ACTIVE_WINDOW_MS = 15 * 60_000;
@@ -214,7 +215,17 @@ export function buildState(now = new Date()) {
     models.set(r.model, m);
   }
 
-  const taskView = tasks.map((t) => taskViewOf(t, history, durations, adapterOf, now));
+  // How you rated each task here (any part of it), and whether a finished one is still waiting for a rating.
+  const ratedBy = new Map(db.prepare('SELECT task_id, SUM(value > 0) AS up, SUM(value < 0) AS down FROM ratings WHERE task_id IS NOT NULL GROUP BY task_id').all()
+    .map((r) => [r.task_id, { up: r.up, down: r.down }]));
+  const taskView = tasks.map((t) => {
+    const v = taskViewOf(t, history, durations, adapterOf, now);
+    if (v.runner) {
+      v.rated = ratedBy.get(t.id) ?? null;
+      v.to_rate = !v.rated && t.status === 'completed' && rateable(t).length > 0;
+    }
+    return v;
+  });
 
   const upcoming = taskView
     .filter((t) => (t.status === 'scheduled' || t.status === 'queued') && enabledIds.has(t.integration_id))

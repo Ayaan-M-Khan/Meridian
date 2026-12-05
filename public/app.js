@@ -811,7 +811,7 @@ function taskRow(t, { compact = false } = {}) {
   return `<button class="row" data-action="open-task" data-id="${t.id}">
     ${session ? `<div class="status-ico ${t.status === 'running' ? 's-running' : 's-queued'}">${ICON.terminal}</div>` : statusIcon(t.status)}
     <div class="row-main">
-      <div class="row-title">${esc(t.name)} ${badge}</div>
+      <div class="row-title">${esc(t.name)} ${badge}${ratedMark(t.rated)}</div>
       <div class="row-sub">${esc(t.tool_name)} · ${esc(taskWhen(t))}${t.step && (t.status === 'running' || t.status === 'queued') ? ` · ${esc(t.step)}` : ''}${t.changes?.files ? ` · ${plural(t.changes.files, 'file')} changed${t.changes.put_back ? (t.changes.put_back >= t.changes.files ? ', all put back' : `, ${t.changes.put_back} put back`) : ''}` : ''}</div>
       ${prog ? `<div class="row-progress"><div>${bar(t.progress, t.stalled ? 'err' : 'info', true)}</div><span class="num">${Math.round(t.progress)}%</span></div>` : ''}
       ${compact && session ? '' : etaLine(t)}
@@ -819,6 +819,14 @@ function taskRow(t, { compact = false } = {}) {
     </div>
     ${compact ? '' : pill(st.pill, st.label)}
   </button>`;
+}
+
+/** How you rated a task, in its row: a thumb, green for Good, red for Not good, both when its parts differ. */
+function ratedMark(r) {
+  if (!r || !(r.up || r.down)) return '';
+  const kind = r.up && r.down ? 'mixed' : r.up ? 'good' : 'poor';
+  const label = kind === 'mixed' ? `You rated parts of it Good (${r.up}) and Not good (${r.down})` : kind === 'good' ? 'You rated it Good' : 'You rated it Not good';
+  return ` <span class="row-rated ${kind}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${ICON.thumb}</span>`;
 }
 
 function emptyBlock(title, text, action = '') {
@@ -1938,9 +1946,11 @@ function taskGroups(d) {
     failed: d.tasks.filter((t) => t.status === 'failed'),
     team: d.tasks.filter((t) => t.kind === 'team'),
     sessions: d.tasks.filter((t) => t.kind === 'session'),
+    torate: d.tasks.filter((t) => t.to_rate),
   };
-  const labels = { all: 'All', running: 'Running', upcoming: 'Upcoming', completed: 'Completed', failed: 'Failed', team: 'AI team', sessions: 'Sessions' };
-  for (const k of ['team', 'sessions']) if (!groups[k].length) delete groups[k];
+  const labels = { all: 'All', running: 'Running', upcoming: 'Upcoming', completed: 'Completed', failed: 'Failed', team: 'AI team', sessions: 'Sessions', torate: 'To rate' };
+  // Shown only when there's something in it, except the one you're looking at.
+  for (const k of ['team', 'sessions', 'torate']) if (!groups[k].length && S.taskFilter !== k) delete groups[k];
   return { groups, labels };
 }
 
@@ -2014,7 +2024,7 @@ function taskListHtml(groups, labels) {
   if (list.length) return `<div class="rows">${list.map((t) => taskRow(t)).join('')}</div>`;
   if (q) return emptyBlock('No matching tasks', `Nothing ${S.taskFilter === 'all' ? '' : `in ${labels[S.taskFilter]?.toLowerCase()} `}matches “${S.taskQuery.trim()}”.`);
   return d.tasks.length
-    ? emptyBlock(`No ${labels[S.taskFilter]?.toLowerCase() ?? ''} tasks`, 'Try another filter.')
+    ? S.taskFilter === 'torate' ? emptyBlock('Nothing waiting for your rating', 'Every finished task here has your Good or Not good.') : emptyBlock(`No ${labels[S.taskFilter]?.toLowerCase() ?? ''} tasks`, 'Try another filter.')
     : emptyBlock('No tasks yet', 'Connect Claude Code, Codex, Gemini or GitHub Copilot to see their sessions, have your scripts report tasks, or start an assistant or AI team task.');
 }
 
@@ -3121,6 +3131,13 @@ function closeModal() {
   S.confirmTaskDelete = null;
   S.confirmPutBack = null;
   S.putBackReport = null;
+  // A rating changed in the panel: the list behind it shows it (To rate, the thumb in the row), focus back on the row.
+  if (S.tasksStale) {
+    S.tasksStale = false;
+    const id = back?.dataset?.id;
+    renderPage();
+    if (hadPanel && id) ($(`.row[data-action="open-task"][data-id="${id}"]`) ?? $('[data-action="task-filter"][aria-pressed="true"]'))?.focus({ preventScroll: true });
+  }
 }
 
 /** Keeps an open task panel current while the task changes, such as an AI team moving to its next stage. */
@@ -3476,6 +3493,18 @@ function rateRow(taskId, part, engine, label, current) {
   const btn = (value, text) => `<button type="button" class="btn small ghost rate-btn${value < 0 ? ' down' : ''}" data-action="rate" ${data} data-value="${value}" aria-pressed="${v === value}"
     title="${esc(v === value ? 'Press again to clear your rating' : value > 0 ? `Good: Automatic leans toward ${label} for ${kind}` : `Not good: Automatic leans away from ${label} for ${kind}`)}">${ICON.thumb}${text}</button>`;
   return `<div class="rate-row" data-rate="${esc(`${taskId}:${part}:${engine}`)}" data-label="${esc(label)}"><span class="faint small">How was ${esc(label)}’s ${RATE_PART[part] ?? 'work'}?</span>${btn(1, 'Good')}${btn(-1, 'Not good')}${v === -1 ? reasonChips(current.reason, `data-action="rate-reason" ${data}`) : ''}</div>`;
+}
+
+/** Keeps a task's row in Tasks in step with its ratings (the To rate filter and the thumb in its row). */
+function noteTaskRated(id, ratings) {
+  const t = S.data?.tasks?.find((x) => String(x.id) === String(id));
+  if (!t) return;
+  const vals = Object.values(ratings ?? {});
+  const up = vals.filter((v) => v.value > 0).length;
+  const down = vals.filter((v) => v.value < 0).length;
+  t.rated = up || down ? { up, down } : null;
+  t.to_rate = !t.rated && t.status === 'completed';
+  S.tasksStale = true;
 }
 
 /** Redraws a Good / Not good row after a change, with focus back on the same button. Returns the rating now. */
@@ -4549,6 +4578,7 @@ const ACTIONS = {
   async rate(el) {
     const value = el.getAttribute('aria-pressed') === 'true' ? 0 : Number(el.dataset.value);
     const r = await api(`/api/tasks/${el.dataset.id}/rate`, { method: 'POST', body: { part: el.dataset.part, engine: el.dataset.engine, value } });
+    noteTaskRated(el.dataset.id, r.ratings);
     const now = redrawRateRow(el, r.ratings);
     toast(now === 1 ? 'Thanks. Automatic takes your rating into account for this kind of work.' : now === -1 ? 'Noted. You can say why, if you like.' : 'Rating cleared');
   },

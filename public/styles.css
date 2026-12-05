@@ -1805,3 +1805,11 @@ pre.check-out { margin-top: 8px; max-height: 280px; overflow: auto; white-space:
 .rm-label { text-align: center; font-size: 11.5px; color: var(--text-3); margin-top: 4px; }
 .rate-months .rate-list-head { max-width: 520px; }
 .rm-chart.no-down .rm-col { grid-template-rows: 44px 0 auto; }
+
+/* 1.21: your rating in a task's row. */
+.row-rated { display: inline-flex; vertical-align: -2px; margin-left: 4px; }
+.row-rated svg { width: 13px; height: 13px; }
+.row-rated.good { color: var(--ok); }
+.row-rated.poor { color: var(--err); }
+.row-rated.poor svg { transform: rotate(180deg); }
+.row-rated.mixed { color: var(--warn); }
