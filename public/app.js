@@ -816,6 +816,7 @@ function taskRow(t, { compact = false } = {}) {
       ${prog ? `<div class="row-progress"><div>${bar(t.progress, t.stalled ? 'err' : 'info', true)}</div><span class="num">${Math.round(t.progress)}%</span></div>` : ''}
       ${compact && session ? '' : etaLine(t)}
       ${t.status === 'failed' && t.error && !compact ? `<div class="row-sub err-text">${esc(t.error)}</div>` : ''}
+      ${!compact && S.page === 'tasks' && S.taskFilter === 'notgood' && t.rated?.down ? `<div class="row-sub row-why">${ICON.thumb}${t.rated.why?.length ? esc(t.rated.why.map((x) => RATE_REASONS[x] ?? x).join(' · ')) : 'No reason given'}</div>` : ''}
     </div>
     ${compact ? '' : pill(st.pill, st.label)}
   </button>`;
@@ -825,7 +826,8 @@ function taskRow(t, { compact = false } = {}) {
 function ratedMark(r) {
   if (!r || !(r.up || r.down)) return '';
   const kind = r.up && r.down ? 'mixed' : r.up ? 'good' : 'poor';
-  const label = kind === 'mixed' ? `You rated parts of it Good (${r.up}) and Not good (${r.down})` : kind === 'good' ? 'You rated it Good' : 'You rated it Not good';
+  const why = r.why?.length ? `: ${r.why.map((x) => RATE_REASONS[x] ?? x).join(', ')}` : '';
+  const label = (kind === 'mixed' ? `You rated parts of it Good (${r.up}) and Not good (${r.down})` : kind === 'good' ? 'You rated it Good' : 'You rated it Not good') + why;
   return ` <span class="row-rated ${kind}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${ICON.thumb}</span>`;
 }
 
@@ -1944,10 +1946,11 @@ function taskGroups(d) {
     team: d.tasks.filter((t) => t.kind === 'team'),
     sessions: d.tasks.filter((t) => t.kind === 'session'),
     torate: d.tasks.filter((t) => t.to_rate),
+    notgood: d.tasks.filter((t) => t.rated?.down > 0),
   };
-  const labels = { all: 'All', running: 'Running', upcoming: 'Upcoming', completed: 'Completed', failed: 'Failed', team: 'AI team', sessions: 'Sessions', torate: 'To rate' };
+  const labels = { all: 'All', running: 'Running', upcoming: 'Upcoming', completed: 'Completed', failed: 'Failed', team: 'AI team', sessions: 'Sessions', torate: 'To rate', notgood: 'Rated Not good' };
   // Shown only when there's something in it, except the one you're looking at.
-  for (const k of ['team', 'sessions', 'torate']) if (!groups[k].length && S.taskFilter !== k) delete groups[k];
+  for (const k of ['team', 'sessions', 'torate', 'notgood']) if (!groups[k].length && S.taskFilter !== k) delete groups[k];
   return { groups, labels };
 }
 
@@ -2024,11 +2027,13 @@ function taskListHtml(groups, labels) {
   const d = S.data;
   const q = (S.taskQuery ?? '').trim().toLowerCase();
   let list = groups[S.taskFilter] ?? groups.all;
-  if (q) list = list.filter((t) => [t.name, t.tool_name, t.description, t.step, t.error, t.runner_label].some((v) => v && String(v).toLowerCase().includes(q)));
+  // Searching also finds what you said was wrong ("too slow"), for tasks you rated Not good.
+  if (q) list = list.filter((t) => [t.name, t.tool_name, t.description, t.step, t.error, t.runner_label, ...(t.rated?.why ?? []).map((x) => RATE_REASONS[x])].some((v) => v && String(v).toLowerCase().includes(q)));
   if (list.length) return `<div class="rows">${list.map((t) => taskRow(t)).join('')}</div>`;
   if (q) return emptyBlock('No matching tasks', `Nothing ${S.taskFilter === 'all' ? '' : `in ${labels[S.taskFilter]?.toLowerCase()} `}matches “${S.taskQuery.trim()}”.`);
   return d.tasks.length
-    ? S.taskFilter === 'torate' ? emptyBlock('Nothing waiting for your rating', 'Every finished task here has your Good or Not good.') : emptyBlock(`No ${labels[S.taskFilter]?.toLowerCase() ?? ''} tasks`, 'Try another filter.')
+    ? S.taskFilter === 'torate' ? emptyBlock('Nothing waiting for your rating', 'Every finished task here has your Good or Not good.')
+      : S.taskFilter === 'notgood' ? emptyBlock('Nothing rated Not good', 'Tasks you rate Not good, in any part, are listed here with what was wrong.') : emptyBlock(`No ${labels[S.taskFilter]?.toLowerCase() ?? ''} tasks`, 'Try another filter.')
     : emptyBlock('No tasks yet', 'Connect Claude Code, Codex, Gemini or GitHub Copilot to see their sessions, have your scripts report tasks, or start an assistant or AI team task.');
 }
 
@@ -3540,7 +3545,8 @@ function noteTaskRated(id, ratings) {
   const vals = Object.values(ratings ?? {});
   const up = vals.filter((v) => v.value > 0).length;
   const down = vals.filter((v) => v.value < 0).length;
-  t.rated = up || down ? { up, down } : null;
+  const why = [...new Set(vals.filter((v) => v.value < 0 && v.reason).map((v) => v.reason))];
+  t.rated = up || down ? (why.length ? { up, down, why } : { up, down }) : null;
   t.to_rate = !t.rated && t.status === 'completed';
   S.tasksStale = true;
 }
@@ -4624,6 +4630,7 @@ const ACTIONS = {
   async 'rate-reason'(el) {
     const reason = el.getAttribute('aria-pressed') === 'true' ? null : el.dataset.reason;
     const r = await api(`/api/tasks/${el.dataset.id}/rate`, { method: 'POST', body: { part: el.dataset.part, engine: el.dataset.engine, value: -1, reason } });
+    noteTaskRated(el.dataset.id, r.ratings); // Tasks shows what was wrong
     redrawRateRow(el, r.ratings);
     toast(reason ? `Noted: ${RATE_REASONS[reason]}` : 'Reason taken back');
   },

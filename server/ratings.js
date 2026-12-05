@@ -76,6 +76,9 @@ export function rateable(t) {
  */
 const kindFor = (part, category) => PARTS[part]?.kind ?? (ROLE_PARTS.includes(part) && category === 'quick' ? 'general' : category || 'general');
 
+/** Whether a string is one of the reasons you can give for a Not good. */
+export const isRateReason = (x) => typeof x === 'string' && Object.hasOwn(REASONS, x);
+
 function checkValue(value, reason) {
   if (![1, -1, 0].includes(value)) throw new HttpError(400, 'Rate it Good or Not good.');
   if (reason != null && reason !== '') {
