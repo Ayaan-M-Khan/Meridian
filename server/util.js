@@ -1,4 +1,17 @@
 export const nowIso = () => new Date().toISOString();
+
+/** The longest note you can keep on a task. */
+export const NOTE_MAX = 4000;
+
+/** Quiet hours for desktop pop-ups, as "from-to" in whole local hours ("22-7" is 10 pm to 7 am). */
+export const QUIET_HOURS = ['off', '21-7', '22-7', '23-8', '22-9'];
+/** True when `at` (local time) falls inside the quiet hours `spec`. Anything not in QUIET_HOURS is never quiet. */
+export function inQuietHours(spec, at = new Date()) {
+  if (!QUIET_HOURS.includes(spec) || spec === 'off') return false;
+  const [from, to] = spec.split('-').map(Number);
+  const h = at.getHours();
+  return from > to ? h >= from || h < to : h >= from && h < to;
+}
 export const utcDay = (d = new Date()) => d.toISOString().slice(0, 10);
 export const startOfUtcDay = (d = new Date()) =>
   new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));

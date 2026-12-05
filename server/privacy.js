@@ -87,14 +87,15 @@ export function dataInventory() {
 
 /**
  * Deletes finished tasks, conversations, alerts, activity and routing notes older than `days`. Usage totals (numbers
- * per day, no content) are kept for the charts. Running, queued and scheduled tasks are never touched.
+ * per day, no content) are kept for the charts. Running, queued and scheduled tasks, and tasks you pinned, are never
+ * touched.
  */
 export function pruneOldData(days, now = Date.now()) {
   if (!RETENTION_CHOICES.includes(days) || days === 0) return null;
   const cutoff = new Date(now - days * 86_400_000).toISOString();
   const out = {};
   tx(() => {
-    const old = db.prepare(`SELECT id FROM tasks WHERE ${ownTasks} AND status IN ('completed', 'failed') AND COALESCE(finished_at, updated_at) < ?`).all(cutoff).map((r) => r.id);
+    const old = db.prepare(`SELECT id FROM tasks WHERE ${ownTasks} AND status IN ('completed', 'failed') AND pinned IS NULL AND COALESCE(finished_at, updated_at) < ?`).all(cutoff).map((r) => r.id);
     const delProgress = db.prepare('DELETE FROM task_progress WHERE task_id = ?');
     const delTask = db.prepare('DELETE FROM tasks WHERE id = ?');
     for (const id of old) {

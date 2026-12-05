@@ -188,6 +188,9 @@ addColumns('assistant_threads', [['engine', 'TEXT'], ['route', 'TEXT']]);
 addColumns('automations', [['folder', 'TEXT']]);
 //   notifications.cleared: 1 once you've cleared it from Alerts (kept, hidden, so it isn't raised again).
 addColumns('notifications', [['cleared', 'INTEGER']]);
+//   tasks.pinned: 1 for a task you pinned (listed first, kept by the retention clean-up); tasks.note: your own note on it,
+//   never sent to an AI.
+addColumns('tasks', [['pinned', 'INTEGER'], ['note', 'TEXT']]);
 //   task_changes: the file's checksum as the task left it, its exact earlier text (so Put back can restore it; dropped
 //   after 30 days or once put back), and when it was put back.
 addColumns('task_changes', [['after_hash', 'TEXT'], ['before_text', 'TEXT'], ['restored_at', 'TEXT']]);
@@ -290,7 +293,7 @@ export const DEFAULT_SETTINGS = {
   ratings_ask: true,
   // Desktop app only: keep running in the tray when the window closes, start at sign-in, show Windows notifications,
   // and the keys that bring it forward from any program ('off', or one of SHORTCUTS in routes.js).
-  desktop: { keep_running: false, open_at_login: false, notifications: true, check_updates: true, shortcut: 'off' },
+  desktop: { keep_running: false, open_at_login: false, notifications: true, check_updates: true, shortcut: 'off', quiet: 'off' },
   // Automations: true stops every scheduled run until it's turned off again (automations.js).
   automations_paused: false,
   // Your data (privacy.js): delete finished work older than this many days (0 keeps it), whether sessions from AI apps

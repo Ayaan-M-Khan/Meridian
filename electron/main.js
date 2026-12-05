@@ -268,6 +268,7 @@ if (handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
     ({ backUpBeforeExit } = await import('../server/cloud-sync.js'));
     busyCount = () => runningCount() + teamRunningCount();
     desktopSettings = () => getSettings().desktop ?? {};
+    const { inQuietHours } = await import('../server/util.js');
 
     const origin = `http://127.0.0.1:${server.port}`;
     Menu.setApplicationMenu(null);
@@ -333,6 +334,8 @@ if (handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
     globalThis.accDesktopNotify = (n) => {
       if (!canNotify() || desktopSettings().notifications === false) return;
       if (win && win.isVisible() && win.isFocused()) return;
+      // Quiet hours: no pop-up; the alert still waits on the Alerts page.
+      if (inQuietHours(desktopSettings().quiet)) return;
       const note = new Notification({ title: n.title, body: n.body ?? '', icon: ICON, silent: n.severity === 'info' });
       note.on('click', () => showWindow(n.kind === 'my_task_done' ? '#tasks' : '#notifications'));
       note.show();

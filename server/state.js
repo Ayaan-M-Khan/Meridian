@@ -64,6 +64,8 @@ export function taskViewOf(t, history, durations, adapterOf, now = new Date()) {
     finished_at: t.finished_at,
     error: t.error,
     has_result: Boolean(t.result),
+    pinned: Boolean(t.pinned),
+    note: t.note ?? null, // yours; shown and searched here, never sent to an AI
     updated_at: t.updated_at,
     kind: session ? 'session' : t.kind === 'team' ? 'team' : 'task',
     runner: builtin ? t.runner ?? 'claude-api' : null,

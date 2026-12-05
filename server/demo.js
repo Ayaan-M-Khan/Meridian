@@ -14,6 +14,14 @@ export function demoStats(now = new Date()) {
   return {
     demo: true,
     generated_at: now.toISOString(),
+    // Sample week: made-up figures, shaped like review.js.
+    week: {
+      from: days[23], to: days[29], completed: 23, failed: 2, sessions: 14, automation_runs: 6, good: 9, poor: 2,
+      top_reason: { reason: 'incomplete', label: 'Incomplete', n: 2 }, tokens: daily.slice(23).reduce((a, d) => a + d.tokens, 0), cost_usd: 18.42,
+      busiest_day: daily.slice(23).reduce((a, b) => (b.tokens > a.tokens ? b : a)),
+      by_ai: [{ engine: 'claude-code', label: 'Claude Code', completed: 11, failed: 1 }, { engine: 'codex', label: 'Codex', completed: 8, failed: 1 }, { engine: 'team', label: 'AI team', completed: 4, failed: 0 }],
+      previous: { from: days[16], to: days[22], completed: 17, failed: 3, sessions: 11, automation_runs: 6, good: 5, poor: 3, top_reason: null, tokens: daily.slice(16, 23).reduce((a, d) => a + d.tokens, 0), cost_usd: 15.9, busiest_day: null },
+    },
     totals: { tokens_mtd: 167_500_000, requests_mtd: 40_016, runs_mtd: 46, success_pct: 91.3, team_runs: 9, team_median_ms: 11 * 60_000, busiest_day: busiest },
     share: [
       { id: 7, name: 'Claude Code', adapter: 'claude-code', vendor: 'Anthropic', tokens: 96_200_000, share: 57.4 },
@@ -231,7 +239,7 @@ export function demoState(now = new Date()) {
     id, integration_id: tool, tool_name: tools.find((t) => t.id === tool).name, external_id: `demo-${id}`, name, status,
     description: null, progress: null, step: null, started_at: null, eta: null,
     eta_at: null, eta_source: null, stalled: false, overdue: false, longer_than_usual: false, typical_ms: null,
-    scheduled_for: null, finished_at: null, error: null, has_result: false,
+    scheduled_for: null, finished_at: null, error: null, has_result: false, pinned: false, note: null,
     updated_at: ago(5), kind: 'task', runner: null, runner_label: null, team: null, follows: null, folder: null, access: null, handoff: null, route_why: null, changes: null, controls: [],
     resume: null, resume_why: null, resume_from: null, ...extra,
   });
@@ -250,6 +258,7 @@ export function demoState(now = new Date()) {
       ] },
     }),
     T(13, 7, 'Add a dark mode toggle to the website', 'completed', {
+      pinned: true, note: 'Ship with the next site release. Check the contrast on the pricing page first.',
       kind: 'team', runner: 'team', runner_label: 'AI team', controls: ['retry', 'follow_up', 'delete'], progress: 100, started_at: ago(96), finished_at: ago(81), updated_at: ago(81), has_result: true, rated: { up: 2, down: 0 }, to_rate: false,
       description: 'Add a dark mode toggle to the header that remembers the choice and follows the system setting by default.',
       folder: 'C:\\Users\\alex\\projects\\website', changes: { files: 3, added: 30, removed: 1 },
@@ -367,7 +376,7 @@ export function demoState(now = new Date()) {
       { id: 2, name: 'Morning AI news', prompt: 'What changed in AI tools and models in the last day that matters for a developer? Keep it to five bullets.', mode: 'compare', mode_label: 'Ask all', schedule: { every: 'weekday', at: '08:30' }, schedule_text: 'Every weekday at 08:30', enabled: true, next_run_at: nextRun({ every: 'weekday', at: '08:30' }, now).toISOString(), last_run_at: ago(60 * 10), last_error: null, last_task: null, created_at: ago(60 * 24 * 12) },
       { id: 4, name: 'Release checklist', prompt: 'Go through the release checklist for the website: changelog, version number, broken links and the build. List anything that isn’t ready.', mode: 'task', mode_label: 'Assistant task', folder: 'C:\\Users\\alex\\projects\\website', schedule: { every: 'manual' }, schedule_text: 'When you run it', manual: true, done: false, enabled: true, next_run_at: null, last_run_at: ago(60 * 24 * 2), last_error: null, last_task: null, created_at: ago(60 * 24 * 20) },
       { id: 3, name: 'Tidy the project README', prompt: 'Review the README for accuracy and fix anything out of date.', mode: 'team', mode_label: 'AI team', folder: 'C:\\Users\\alex\\projects\\website', schedule: { every: 'week', at: '17:00', day: 5 }, schedule_text: 'Every Friday at 17:00', enabled: false, next_run_at: null, last_run_at: null, last_error: null, last_task: null, created_at: ago(60 * 24 * 3) },
-    ].map((a) => ({ run_ratings: { good: 0, poor: 0, to_rate: 0 }, ...a })),
+    ].map((a) => ({ run_ratings: { good: 0, poor: 0, to_rate: 0 }, run_ids: a.last_task ? [a.last_task.id] : [], ...a })),
     engines: [
       { id: 'claude-code', label: 'Claude Code', via: 'your Claude account', vendor: 'Anthropic', kind: 'cli', integration_id: 7, ready: true, reason: null },
       { id: 'claude-api', label: 'Claude API', via: 'your Claude API key', vendor: 'Anthropic', kind: 'api', integration_id: null, ready: false, reason: 'Add a Claude API key in Settings.' },

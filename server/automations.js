@@ -140,6 +140,8 @@ const view = (r) => {
     enabled: Boolean(r.enabled), next_run_at: r.enabled ? r.next_run_at : null, last_run_at: r.last_run_at, last_error: r.last_error,
     last_task: last ? { id: last.id, status: last.status, finished_at: last.finished_at, rate } : null, created_at: r.created_at,
     run_ratings: runRatings(r.id),
+    // Its runs Meridian still has, newest first (the latest 50), for its History.
+    run_ids: db.prepare('SELECT task_id FROM automation_runs WHERE automation_id = ? ORDER BY task_id DESC LIMIT 50').all(r.id).map((x) => x.task_id),
   };
 };
 

@@ -8,7 +8,7 @@ import { demoProjects, demoState, demoStats } from './demo.js';
 import { refreshSummary, SUMMARY_KEY_AAD } from './summary.js';
 import { evaluateAlerts } from './alerts.js';
 import { parseUsage, upsertUsage } from './ingest.js';
-import { AdapterError, HttpError, nowIso } from './util.js';
+import { AdapterError, HttpError, NOTE_MAX, QUIET_HOURS, nowIso } from './util.js';
 import { startClaudeTask, cancelClaudeTask, retryClaudeTask, followUpTask, deleteTask, runningCount } from './runner.js';
 import { putBack, taskChanges } from './changes.js';
 import { ToolInputError } from './assistant-tools.js';
@@ -298,7 +298,10 @@ export function apiRoutes(app) {
     if (body.desktop && typeof body.desktop === 'object') {
       for (const k of Object.keys(s.desktop)) {
         if (!(k in body.desktop)) continue;
-        if (k !== 'shortcut') s.desktop[k] = Boolean(body.desktop[k]);
+        if (k === 'quiet') {
+          if (!QUIET_HOURS.includes(body.desktop.quiet)) throw new HttpError(400, 'Choose one of the listed quiet hours.');
+          s.desktop.quiet = body.desktop.quiet;
+        } else if (k !== 'shortcut') s.desktop[k] = Boolean(body.desktop[k]);
         else if (SHORTCUTS.includes(body.desktop.shortcut)) s.desktop.shortcut = body.desktop.shortcut;
         else throw new HttpError(400, 'Choose one of the listed shortcuts.');
       }
@@ -460,6 +463,25 @@ export function apiRoutes(app) {
   });
 
   // ── Tasks ──
+  /** Pins a task (listed first on Tasks, kept by the retention clean-up) or unpins it. */
+  app.put('/api/tasks/:id/pin', (req, res) => {
+    if (!/^\d{1,12}$/.test(req.params.id)) throw new HttpError(400, 'That isn’t a task.');
+    if (typeof req.body?.pinned !== 'boolean') throw new HttpError(400, 'Say whether to pin it.');
+    const n = db.prepare('UPDATE tasks SET pinned = ? WHERE id = ?').run(req.body.pinned ? 1 : null, Number(req.params.id)).changes;
+    if (!n) throw new HttpError(404, 'That task no longer exists.');
+    res.json({ ok: true, pinned: req.body.pinned });
+  });
+  /** Your own note on a task: kept here, searched on Tasks, never sent to an AI. Empty removes it. */
+  app.put('/api/tasks/:id/note', (req, res) => {
+    if (!/^\d{1,12}$/.test(req.params.id)) throw new HttpError(400, 'That isn’t a task.');
+    const note = req.body?.note;
+    if (typeof note !== 'string') throw new HttpError(400, 'A note is text.');
+    if (note.length > NOTE_MAX) throw new HttpError(400, `Keep a note under ${NOTE_MAX.toLocaleString('en-US')} characters.`);
+    const text = note.replace(/\r\n?/g, '\n').trim() || null;
+    const n = db.prepare('UPDATE tasks SET note = ? WHERE id = ?').run(text, Number(req.params.id)).changes;
+    if (!n) throw new HttpError(404, 'That task no longer exists.');
+    res.json({ ok: true, note: text });
+  });
   app.get('/api/tasks/:id', (req, res) => {
     const t = db.prepare('SELECT id, description, result, detail, runner, status, category FROM tasks WHERE id = ?').get(Number(req.params.id));
     if (!t) throw new HttpError(404, 'That task no longer exists.');

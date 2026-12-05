@@ -9,7 +9,7 @@
 import { db, tx, getSettings, setRaw, addEvent } from './db.js';
 import { adapters } from './adapters/index.js';
 import { encrypt } from './crypto.js';
-import { HttpError, nowIso } from './util.js';
+import { HttpError, NOTE_MAX, nowIso } from './util.js';
 import { cleanSchedule, nextRun } from './automations.js';
 import { PARTS, REASONS, forgetRatings, rateable } from './ratings.js';
 
@@ -139,7 +139,9 @@ export function restoreBackup(b, { keep = [] } = {}) {
     insertRows('usage_daily', arr(b.usage_daily, 'usage').filter((u) => ids.has(u.integration_id) && KEPT_USAGE_SOURCES.includes(u.source)));
     const tasks = arr(b.tasks, 'tasks').filter((t) => ids.has(t.integration_id) && t.kind !== 'session');
     // A task that was running when the backup was made isn't running now.
-    insertRows('tasks', tasks.map((t) => (t.status === 'running' || t.status === 'queued'
+    // A pin is 1 or nothing, and a note is text of at most NOTE_MAX characters, whatever the file says.
+    const clean = (t) => ({ ...t, pinned: t.pinned === 1 ? 1 : null, note: typeof t.note === 'string' && t.note.trim() ? t.note.slice(0, NOTE_MAX) : null });
+    insertRows('tasks', tasks.map((t) => clean(t.status === 'running' || t.status === 'queued'
       ? { ...t, status: 'failed', error: 'Was still running when this backup was made.', finished_at: t.finished_at ?? now }
       : t)));
     const taskIds = new Set(tasks.map((t) => t.id));

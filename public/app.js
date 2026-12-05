@@ -28,6 +28,8 @@ const sumOrNull = (xs) => (xs.some((v) => v != null) ? xs.reduce((a, v) => a + (
 const svg = (body, attrs = 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"') =>
   `<svg viewBox="0 0 16 16" ${attrs} aria-hidden="true">${body}</svg>`;
 const ICON = {
+  pin: svg('<path d="M6 2h4l-.6 4 2.6 2.4V10H4V8.4L6.6 6 6 2z"/><path d="M8 10v4"/>'),
+  note: svg('<path d="M3 2.5h7l3 3v8H3z"/><path d="M10 2.5v3h3M5.5 8.5h5M5.5 11h3.5"/>'),
   grid: svg('<rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.4"/><rect x="9" y="1.5" width="5.5" height="5.5" rx="1.4"/><rect x="1.5" y="9" width="5.5" height="5.5" rx="1.4"/><rect x="9" y="9" width="5.5" height="5.5" rx="1.4"/>', 'fill="currentColor"'),
   tools: svg('<rect x="2" y="2" width="12" height="4" rx="1.2"/><rect x="2" y="10" width="12" height="4" rx="1.2"/><circle cx="5" cy="4" r=".6" fill="currentColor"/><circle cx="5" cy="12" r=".6" fill="currentColor"/>'),
   chart: svg('<path d="M2 14h12"/><path d="M4 11V8M8 11V4M12 11V6.5"/>'),
@@ -126,7 +128,7 @@ const HUE = { Anthropic: 'clay', OpenAI: 'mint', Google: 'blue', GitHub: 'slate'
 const KIND_LABEL = { local: 'Your account, no API key', api: 'API key', manual: 'Tracked manually', builtin: 'Built in' };
 
 /** Task filters you can land on (taskGroups). */
-const TASK_FILTERS = ['all', 'running', 'upcoming', 'completed', 'failed', 'team', 'sessions', 'torate', 'notgood'];
+const TASK_FILTERS = ['all', 'pinned', 'running', 'upcoming', 'completed', 'failed', 'team', 'sessions', 'torate', 'notgood'];
 const S = {
   user: null,
   data: null,
@@ -899,10 +901,11 @@ function taskRow(t, { compact = false } = {}) {
   return `<button class="row" data-action="open-task" data-id="${t.id}">
     ${session ? `<div class="status-ico ${t.status === 'running' ? 's-running' : 's-queued'}">${ICON.terminal}</div>` : statusIcon(t.status)}
     <div class="row-main">
-      <div class="row-title">${esc(t.name)} ${badge}${ratedMark(t.rated)}</div>
+      <div class="row-title">${t.pinned ? `<span class="row-pin" role="img" aria-label="Pinned" title="Pinned">${ICON.pin}</span>` : ''}${esc(t.name)} ${badge}${ratedMark(t.rated)}</div>
       <div class="row-sub">${esc(t.tool_name)} · ${esc(taskWhen(t))}${t.step && (t.status === 'running' || t.status === 'queued') ? ` · ${esc(t.step)}` : ''}${t.changes?.files ? ` · ${plural(t.changes.files, 'file')} changed${t.changes.put_back ? (t.changes.put_back >= t.changes.files ? ', all put back' : `, ${t.changes.put_back} put back`) : ''}` : ''}</div>
       ${prog ? `<div class="row-progress"><div>${bar(t.progress, t.stalled ? 'err' : 'info', true)}</div><span class="num">${Math.round(t.progress)}%</span></div>` : ''}
       ${compact && session ? '' : etaLine(t)}
+      ${t.note && !compact ? `<div class="row-sub row-note">${ICON.note}<span class="ellipsis">${esc(t.note.split('\n')[0])}</span></div>` : ''}
       ${t.status === 'failed' && t.error && !compact ? `<div class="row-sub err-text">${esc(t.error)}</div>` : ''}
       ${!compact && S.page === 'tasks' && S.taskFilter === 'notgood' && t.rated?.down ? `<div class="row-sub row-why">${ICON.thumb}${t.rated.why?.length ? esc(t.rated.why.map((x) => RATE_REASONS[x] ?? x).join(' · ')) : 'No reason given'}</div>` : ''}
     </div>
@@ -1563,10 +1566,11 @@ const VIEWS = {
 
     return `<div class="page-head"><div><h2>Usage & Costs</h2><p>This month so far. Days are in UTC, the same as the providers report.</p></div>
       ${hasSeries ? `<button class="btn" data-action="usage-csv">${ICON.download}Download CSV</button>` : ''}</div>
-      <div class="tiles tiles-4">
+      <div class="tiles tiles-5">
         ${tile('Spend this month', fmtUsd(s.cost_mtd), reportingCost(s.tools_reporting_cost), { na: 'No cost data' })}
         ${tile('Tokens this month', fmtNum(s.tokens_mtd), 'Input, output and cache', { trend: dailyTotal(d, 'tokens', 30) })}
         ${tile('Requests this month', s.requests_mtd?.toLocaleString() ?? null, 'Where the tool reports them')}
+        ${tile('At this pace', paceOf(s.cost_mtd)?.projected == null ? null : fmtUsd(paceOf(s.cost_mtd).projected), paceText(s, d.tools), { na: paceOf(s.cost_mtd) ? 'Too early to tell' : 'No cost data', cls: paceCls(s, warnAt) })}
         ${tile('Ceiling used', ceilPct == null ? null : fmtPct(ceilPct), s.ceiling_usd ? `Of ${fmtUsd(s.ceiling_usd)} this month` : 'Set a ceiling in Settings', { cls: ceilPct == null ? '' : barCls(ceilPct, warnAt), na: s.ceiling_usd ? 'No cost data' : 'No ceiling' })}
       </div>
       <div class="grid-2">
@@ -1691,6 +1695,7 @@ const VIEWS = {
         ${tile('AI team tasks', t.team_runs, t.team_median_ms == null ? 'Last 30 days' : `Usually take ${dur(t.team_median_ms)}`)}
         ${tile('Busiest day', t.busiest_day ? fmtNum(t.busiest_day.tokens) : null, t.busiest_day ? `${shortDay(t.busiest_day.day)}, in tokens` : 'No usage yet', { na: 'No usage yet' })}
       </div>
+      ${st.week ? weekCard(st.week) : ''}
       <div class="stats-top">
         <section class="card"><div class="card-head"><h3>Tokens per day</h3>${hasDaily ? '<div class="legend-inline" aria-hidden="true"><span><i></i>Tokens</span><span><i class="line"></i>7-day average</span></div>' : ''}</div>${daily}</section>
         <section class="card"><div class="card-head"><h3>Share of tokens</h3><span class="aside">This month</span></div>${share}</section>
@@ -2051,6 +2056,12 @@ const VIEWS = {
             return `<div class="switch"><span><span class="switch-label">Shortcut from anywhere</span><span class="faint small">${busy ? `<span class="warn-text">Another program is using ${esc(cur)}. Choose other keys, or close that program: Meridian tries again every minute.</span>` : 'Brings Meridian forward with the chat ready to type in, from any program. Off unless you choose keys.'}</span></span>
               <select class="input pv-select" data-desktop-shortcut aria-label="Shortcut from anywhere" ${dis}>${['off', 'Ctrl+Alt+M', 'Ctrl+Alt+Space', 'Ctrl+Shift+Space'].map((k) => `<option value="${k}" ${cur === k ? 'selected' : ''}>${k === 'off' ? 'Off' : esc(k)}</option>`).join('')}</select></div>`;
           })()}
+          ${(() => {
+            const q = st.desktop?.quiet ?? 'off';
+            const label = (v) => (v === 'off' ? 'Off' : v.split('-').map((h) => hour12(Number(h))).join(' to '));
+            return `<div class="switch"><span><span class="switch-label">Quiet hours</span><span class="faint small">No Windows notifications between these times. Alerts still wait on the Alerts page.</span></span>
+              <select class="input pv-select" data-desktop-quiet aria-label="Quiet hours" ${dis}>${QUIET_HOURS.map((v) => `<option value="${v}" ${q === v ? 'selected' : ''}>${label(v)}</option>`).join('')}</select></div>`;
+          })()}
         </section>` : ''}
 
         ${updateCard(d)}
@@ -2074,6 +2085,10 @@ const VIEWS = {
   },
 };
 
+// Quiet hours for Windows notifications (server/util.js keeps the same list), and an hour as "10 pm".
+const QUIET_HOURS = ['off', '21-7', '22-7', '23-8', '22-9'];
+const hour12 = (h) => (h === 0 ? '12 am' : h === 12 ? '12 pm' : h < 12 ? `${h} am` : `${h - 12} pm`);
+
 // Settings sections, in page order, for the "On this page" links.
 const SETTINGS_JUMPS = [['set-assistant', 'Assistant'], ['set-routing', 'Smart routing'], ['set-team', 'AI team'], ['set-key', 'API key'], ['set-budgets', 'Budgets'], ['set-alerts', 'Alerts'], ['set-desktop', 'Desktop app'], ['set-backup', 'Backup'], ['set-account', 'Account']];
 
@@ -2093,6 +2108,7 @@ async function jumpToSetting(id) {
 function taskGroups(d) {
   const groups = {
     all: d.tasks,
+    pinned: d.tasks.filter((t) => t.pinned),
     running: d.tasks.filter((t) => t.status === 'running'),
     upcoming: d.tasks.filter((t) => t.status === 'queued' || t.status === 'scheduled'),
     completed: d.tasks.filter((t) => t.status === 'completed' && t.kind !== 'session'),
@@ -2103,9 +2119,9 @@ function taskGroups(d) {
     torate: d.tasks.filter((t) => t.to_rate || (S.taskFilter === 'torate' && S.rateKept?.has(String(t.id)))),
     notgood: d.tasks.filter((t) => t.rated?.down > 0),
   };
-  const labels = { all: 'All', running: 'Running', upcoming: 'Upcoming', completed: 'Completed', failed: 'Failed', team: 'AI team', sessions: 'Sessions', torate: 'To rate', notgood: 'Rated Not good' };
+  const labels = { all: 'All', pinned: 'Pinned', running: 'Running', upcoming: 'Upcoming', completed: 'Completed', failed: 'Failed', team: 'AI team', sessions: 'Sessions', torate: 'To rate', notgood: 'Rated Not good' };
   // Shown only when there's something in it, except the one you're looking at.
-  for (const k of ['team', 'sessions', 'torate', 'notgood']) if (!groups[k].length && S.taskFilter !== k) delete groups[k];
+  for (const k of ['pinned', 'team', 'sessions', 'torate', 'notgood']) if (!groups[k].length && S.taskFilter !== k) delete groups[k];
   return { groups, labels };
 }
 
@@ -2185,7 +2201,9 @@ function taskListHtml(groups, labels) {
   let list = groups[S.taskFilter] ?? groups.all;
   const total = list.length;
   // Searching also finds what you said was wrong ("too slow"), for tasks you rated Not good.
-  if (q) list = list.filter((t) => [t.name, t.tool_name, t.description, t.step, t.error, t.runner_label, ...(t.rated?.why ?? []).map((x) => RATE_REASONS[x])].some((v) => v && String(v).toLowerCase().includes(q)));
+  // Pinned work comes first, in its usual order.
+  list = [...list.filter((t) => t.pinned), ...list.filter((t) => !t.pinned)];
+  if (q) list = list.filter((t) => [t.name, t.tool_name, t.description, t.step, t.error, t.runner_label, t.note, ...(t.rated?.why ?? []).map((x) => RATE_REASONS[x])].some((v) => v && String(v).toLowerCase().includes(q)));
   const count = q && list.length ? `<p class="faint small search-count">${list.length} of ${plural(total, 'task')}</p>` : '';
   // To rate: Good and Not good right in the list, so you can go down it without opening each task.
   const rateHere = S.taskFilter === 'torate' && !d.demo;
@@ -2519,7 +2537,7 @@ function paletteItems() {
   const cmd = (label, run, { icon = ICON.chevron, hint = 'Command', keys = '' } = {}) => items.push({ kind: 'cmd', label, run, icon, hint, keys });
   for (const [k, pg] of Object.entries(PAGES)) if (k !== 'tool') items.push({ kind: 'page', label: pg.title, hint: 'Page', icon: ICON[pg.icon], run: () => (location.hash = `#${k}`) });
   for (const t of d?.tools ?? []) if (t.kind !== 'builtin') items.push({ kind: 'tool', label: t.name, hint: `${t.vendor} · ${toolStatus(t).label}`, icon: logo(t, 'xs'), run: () => (location.hash = `#tool-${t.id}`) });
-  for (const t of (d?.tasks ?? []).filter((x) => x.kind !== 'session').slice(0, 40)) items.push({ kind: 'task', label: t.name, hint: `Task · ${TASK_STATUS[t.status]?.label ?? t.status}`, icon: ICON.tasks, run: () => openTask(t.id) });
+  for (const t of (d?.tasks ?? []).filter((x) => x.kind !== 'session').sort((x, y) => Boolean(y.pinned) - Boolean(x.pinned)).slice(0, 40)) items.push({ kind: 'task', label: t.name, hint: `${t.pinned ? 'Pinned · ' : ''}Task · ${TASK_STATUS[t.status]?.label ?? t.status}`, icon: ICON.tasks, run: () => openTask(t.id) });
   const real = d && !d.demo;
   if (real && d.engine) {
     cmd('Open the chat panel', () => toggleDock(true), { icon: ICON.chat, keys: 'Ctrl L' });
@@ -3002,10 +3020,33 @@ function autoCard(a) {
       ${confirm
         ? `<span class="small err-text">Delete this automation? Tasks it already ran stay.</span><button class="btn small danger" data-action="confirm-delete-automation" data-id="${a.id}">Delete</button><button class="btn small ghost" data-action="cancel-delete-automation">Keep</button>`
         : `<button class="btn small" data-action="run-automation" data-id="${a.id}" ${dis || (d.engine ? '' : 'disabled')}>${ICON.play}Run now</button>
+           ${a.run_ids?.length ? `<button class="btn small ghost" data-action="automation-history" data-id="${a.id}">${ICON.clock}History <span class="num faint">${a.run_ids.length}</span></button>` : ''}
            <button class="btn small ghost" data-action="edit-automation" data-id="${a.id}" ${dis}>${ICON.pencil}Edit</button>
            <button class="btn small ghost icon-btn" data-action="delete-automation" data-id="${a.id}" aria-label="Delete ${esc(a.name)}" title="Delete" ${dis}>${ICON.trash}</button>`}
     </div>
   </section>`;
+}
+
+/**
+ * An automation's runs, newest first: how each went, when, how long it took and how you rated it, with a line on how
+ * they went overall. Only runs Meridian still has (deleting a task, or the clean-up, takes it out).
+ */
+function openAutomationHistory(id) {
+  const a = S.data.automations?.find((x) => String(x.id) === String(id));
+  if (!a) return;
+  const byId = new Map(S.data.tasks.map((t) => [t.id, t]));
+  const runs = (a.run_ids ?? []).map((i) => byId.get(i)).filter(Boolean);
+  const done = runs.filter((t) => t.status === 'completed' || t.status === 'failed');
+  const ok = done.filter((t) => t.status === 'completed').length;
+  const took = done.filter((t) => t.status === 'completed' && t.started_at && t.finished_at).map((t) => Date.parse(t.finished_at) - Date.parse(t.started_at)).sort((x, y) => x - y);
+  const median = took.length ? took[Math.floor(took.length / 2)] : null;
+  const summary = done.length
+    ? `${ok} of ${plural(done.length, 'finished run')} succeeded${median != null ? ` · usually takes ${dur(median)}` : ''}${runRatingsText(a.run_ratings) ? ` · ${runRatingsText(a.run_ratings)}` : ''}`
+    : 'No run has finished yet.';
+  const body = runs.length
+    ? `<p class="muted small">${esc(summary)}</p><div class="rows">${runs.map((t) => taskRow(t)).join('')}</div>${a.run_ids.length > runs.length ? `<p class="faint small">${plural(a.run_ids.length - runs.length, 'older run')} not shown: the app lists your latest 500 tasks.</p>` : ''}`
+    : emptyBlock('No runs to show', 'Its runs were deleted or cleaned up.');
+  openPanel(`${a.name}: history`, body, { wide: true });
 }
 
 function openAutomation(a = {}) {
@@ -3425,6 +3466,7 @@ async function openTask(id, { refresh = false } = {}) {
        <p class="faint small">${esc(t.tool_name)} doesn’t offer task controls through this app. Stop or restart the task where it runs.</p>`;
   openPanel(t.name, `
     <div class="pill-row">${pill(st.pill, st.label)}${session ? '<span class="tag">Session</span>' : ''}${mine ? `<span class="tag accent">Run by ${esc(t.runner_label)}</span>` : ''}
+      ${S.data.demo ? '' : `<button type="button" class="btn small ghost pin-btn" data-action="task-pin" data-id="${t.id}" aria-pressed="${Boolean(t.pinned)}" title="${t.pinned ? 'Pinned: listed first on Tasks and kept by the clean-up in Privacy & data' : 'Pin: list it first on Tasks and keep it'}">${ICON.pin}${t.pinned ? 'Pinned' : 'Pin'}</button><button type="button" class="btn small ghost" data-action="task-report" data-id="${t.id}" title="Save everything about this task as a Markdown file">${ICON.download}Save report</button>`}
       ${t.follows ? `<span class="faint small">Follows up on ${S.data.tasks.some((x) => x.id === t.follows.id) ? `<button class="link" data-action="open-task" data-id="${t.follows.id}">${esc(t.follows.name)}</button>` : `“${esc(t.follows.name)}”`}</span>` : ''}</div>
     ${t.error ? `<div class="callout err">${esc(t.error)}</div>` : ''}
     ${t.step && t.status === 'running' ? `<p class="now-step"><span class="faint">Now:</span> ${esc(t.step)}</p>` : ''}
@@ -3444,6 +3486,7 @@ async function openTask(id, { refresh = false } = {}) {
       ${row(session ? 'Length' : 'Took', (session ? t.started_at : t.finished_at && t.started_at) && esc(dur(Date.parse(session ? t.updated_at : t.finished_at) - Date.parse(t.started_at))))}
       ${session ? '' : row('Last update', esc(when(t.updated_at)))}
     </dl>
+    ${noteSection(t)}
     ${t.team ? teamTimeline(t) : ''}
     <div class="section" id="task-detail">${t.description ? `<h4>${t.team ? 'Goal' : mine ? 'Instructions' : session ? 'Details' : 'Description'}</h4><p class="pre">${esc(t.description)}</p>` : ''}</div>
     ${canAsk ? `<div class="form-actions"><button class="btn" data-action="ask-task" data-id="${t.id}">${ICON.chat}Ask the assistant about this</button></div>` : ''}
@@ -3713,6 +3756,183 @@ function notifRow(n, demo) {
   const r = n.rate;
   const open = `<button class="link small" data-action="open-task" data-id="${n.task_id}">Open task</button>`;
   return `<div class="notif-rated">${row}<div class="notif-rate">${r ? rateRow(n.task_id, r.part, r.engine, r.engine_label, r.current) : ''}<div class="notif-open">${open}</div></div></div>`;
+}
+
+// ── A task as a Markdown report ──
+const REPORT_PART = { result: 'Result', answer: 'Answer', combined: 'Combined answer', planner: 'Plan', builder: 'Work', reviewer: 'Review', debugger: 'Diagnosis' };
+/**
+ * One task as a Markdown file: what it was, who ran it and when, why that AI, your note, each step of an AI team, the
+ * result, the files it changed and how you rated it. Text from the AI is kept as written, inside the report.
+ */
+function taskReport(t, detail) {
+  const st = (t.kind === 'session' ? SESSION_STATUS[t.status] : TASK_STATUS[t.status])?.label ?? t.status;
+  const lines = [`# ${t.name}`, ''];
+  const fact = (k, v) => v && lines.push(`- **${k}:** ${v}`);
+  fact('Status', st);
+  fact('Run by', t.runner_label ?? t.tool_name);
+  fact('Folder', t.folder && `\`${t.folder}\``);
+  fact('Started', t.started_at && when(t.started_at));
+  fact('Finished', t.finished_at && when(t.finished_at));
+  fact('Took', t.finished_at && t.started_at && dur(Date.parse(t.finished_at) - Date.parse(t.started_at)));
+  fact('Why this AI', t.route_why);
+  fact('Handed over', t.handoff);
+  if (t.error) lines.push('', `**Error:** ${t.error}`);
+  if (t.note) lines.push('', '## My note', '', t.note);
+  const ask = detail?.description ?? t.description;
+  if (ask) lines.push('', `## ${t.team ? 'Goal' : 'Instructions'}`, '', ask);
+  if (t.team?.stages?.length) {
+    lines.push('', '## Steps', '');
+    for (const s of t.team.stages) lines.push(`- **${s.label ?? s.role}** (${s.engine_label ?? s.engine}): ${s.status}${s.verdict ? `, ${s.verdict}` : ''}${s.note ? `. ${s.note}` : ''}${s.error ? `. ${s.error}` : ''}`);
+  }
+  if (detail?.result) lines.push('', '## Result', '', detail.result);
+  const files = detail?.changes?.list ?? [];
+  if (files.length) {
+    lines.push('', '## Files changed', '');
+    for (const f of files) lines.push(`- \`${f.path}\` (${f.change}${f.binary ? '' : `, +${f.added ?? 0} −${f.removed ?? 0}`})${f.restored_at ? ', put back' : ''}`);
+  }
+  const rated = Object.entries(detail?.ratings ?? {});
+  if (rated.length) {
+    lines.push('', '## How I rated it', '');
+    for (const [key, r] of rated) {
+      const [part, engine] = key.split(':');
+      const who = S.data.engines.find((e) => e.id === engine)?.label ?? engine;
+      lines.push(`- ${REPORT_PART[part] ?? part} by ${who}: ${r.value > 0 ? 'Good' : 'Not good'}${r.reason ? ` (${RATE_REASONS[r.reason] ?? r.reason})` : ''}`);
+    }
+  }
+  lines.push('', `_Saved from Meridian${S.data.update?.current ? ` ${S.data.update.current}` : ''} on ${new Date().toLocaleString()}._`);
+  return `${lines.join('\n')}\n`;
+}
+
+// ── Command bar history: Up and Down bring back what you asked before ──
+const PROMPTS_MAX = 30;
+/** What you sent from the command bar, newest last, on this computer only; forgotten when you sign out. */
+function prompts() {
+  if (!S.prompts) {
+    try {
+      const p = JSON.parse(readStore('acc-prompts') ?? '[]');
+      S.prompts = Array.isArray(p) ? p.filter((x) => typeof x === 'string' && x.length <= 8000).slice(-PROMPTS_MAX) : [];
+    } catch {
+      S.prompts = [];
+    }
+  }
+  return S.prompts;
+}
+function rememberPrompt(text) {
+  const t = String(text ?? '').trim();
+  if (!t || S.demo) return;
+  const list = prompts().filter((x) => x !== t);
+  list.push(t);
+  S.prompts = list.slice(-PROMPTS_MAX);
+  writeStore('acc-prompts', JSON.stringify(S.prompts));
+  S.promptAt = null;
+}
+/** Up: the one before (when the box is empty or showing one from history); Down: the next, then what you'd typed. */
+function stepPrompt(input, dir) {
+  const list = prompts();
+  if (!list.length) return false;
+  const at = S.promptAt?.input === input ? S.promptAt.i : list.length;
+  if (at === list.length && dir < 0 && input.value.trim() && input.value !== list.at(-1)) return false; // don't replace your typing
+  const i = Math.min(list.length, Math.max(0, at + dir));
+  if (i === at) return false;
+  if (at === list.length) S.promptDraft = input.value;
+  S.promptAt = { input, i };
+  input.value = i === list.length ? S.promptDraft ?? '' : list[i];
+  input.setSelectionRange(input.value.length, input.value.length);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+}
+
+// ── Spend at this month's pace (Usage & Costs) ──
+/**
+ * Where this month's reported spend would end if every remaining day cost what the days so far did on average (UTC
+ * days, today included). null before the 3rd of the month or without cost data: too little to go on. A guide, not a
+ * bill: providers report late, and plan usage has no per-token cost.
+ */
+function paceOf(costMtd, now = new Date()) {
+  if (costMtd == null) return null;
+  const day = now.getUTCDate();
+  if (day < 3) return { projected: null };
+  const days = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
+  const daily = costMtd / day;
+  return { daily, projected: daily * days, month_end: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), days)) };
+}
+function paceText(s, tools) {
+  const p = paceOf(s.cost_mtd);
+  if (!p) return 'Needs a tool that reports cost';
+  if (p.projected == null) return 'From the 3rd of the month';
+  const end = p.month_end.toLocaleDateString([], { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const over = tools.filter((t) => t.enabled && t.budget_usd > 0 && paceOf(t.cost_mtd)?.projected > t.budget_usd);
+  const ceil = s.ceiling_usd ? (p.projected > s.ceiling_usd ? `over your ${fmtUsd(s.ceiling_usd)} ceiling` : `within your ${fmtUsd(s.ceiling_usd)} ceiling`) : null;
+  return [`By ${end}, about ${fmtUsd(p.daily)} a day`, ceil, over.length ? `${over.map((t) => t.name).join(', ')} over budget` : null].filter(Boolean).join(' · ');
+}
+function paceCls(s, warnAt) {
+  const p = paceOf(s.cost_mtd);
+  if (!p?.projected || !s.ceiling_usd) return '';
+  return barCls((p.projected / s.ceiling_usd) * 100, warnAt);
+}
+
+// ── Your week (server/review.js) ──
+/** The week's figures, each with the week before: [label, this week, the week before, how to show a number]. */
+function weekFigures(w) {
+  const p = w.previous ?? {};
+  const n = (v) => (v == null ? null : v.toLocaleString());
+  return [
+    ['Work finished', w.completed, p.completed, n, w.failed ? `${w.failed} failed` : 'none failed'],
+    ['Sessions in your AI apps', w.sessions, p.sessions, n, null],
+    ['Automation runs', w.automation_runs, p.automation_runs, n, null],
+    ['Your ratings', w.good + w.poor, p.good + p.poor, n, w.good + w.poor ? `${w.good} Good · ${w.poor} Not good` : null],
+    ['Tokens', w.tokens, p.tokens, fmtNum, w.busiest_day ? `Busiest: ${shortDay(w.busiest_day.day)}` : null],
+    ['Spend reported', w.cost_usd, p.cost_usd, fmtUsd, null],
+  ];
+}
+/** "up from 17", "down from $15.90", "same as the week before", or nothing when either week has no figure. */
+function weekChange(cur, prev, fmt) {
+  if (cur == null || prev == null) return '';
+  if (cur === prev) return 'same as the week before';
+  return `${cur > prev ? 'up' : 'down'} from ${fmt(prev)}`;
+}
+function weekCard(w) {
+  const range = `${shortDay(w.from)} to ${shortDay(w.to)}`;
+  const figs = weekFigures(w).map(([label, cur, prev, fmt, sub]) => `<div class="week-fig"><span class="faint small">${esc(label)}</span>
+      <b class="num">${cur == null ? '<span class="faint">Not reported</span>' : esc(fmt(cur))}</b>
+      <span class="faint small">${esc([sub, weekChange(cur, prev, fmt)].filter(Boolean).join(' · ') || ' ')}</span></div>`).join('');
+  const max = Math.max(1, ...w.by_ai.map((a) => a.completed + a.failed));
+  const byAi = w.by_ai.length
+    ? `<div class="week-ai"><div class="lineup-label">Who did the work</div>${w.by_ai.map((a) => `<div class="hbar"><span class="min0 ellipsis">${esc(a.label)}</span><div class="bar thin"><i style="width:${(100 * (a.completed + a.failed)) / max}%"></i></div><b class="num">${a.completed}${a.failed ? ` <span class="faint">+ ${a.failed} failed</span>` : ''}</b></div>`).join('')}</div>`
+    : '';
+  const reason = w.top_reason ? `<p class="small muted">What you said was wrong most: <b>${esc(w.top_reason.label)}</b> (${w.top_reason.n})</p>` : '';
+  return `<section class="card week" aria-labelledby="week-title"><div class="card-head"><h3 id="week-title">Your week</h3><span class="aside">${esc(range)}, next to the 7 days before</span>
+      <button type="button" class="btn small ghost" data-action="copy-week">Copy as Markdown</button></div>
+    <div class="week-figs">${figs}</div>${byAi}${reason}</section>`;
+}
+/** The week as Markdown, to paste into notes or a message. Only the figures, no task names or results. */
+function weekMarkdown(w) {
+  const lines = [`## My AI week: ${shortDay(w.from)} to ${shortDay(w.to)}`, ''];
+  for (const [label, cur, prev, fmt, sub] of weekFigures(w)) {
+    const extra = [sub, weekChange(cur, prev, fmt)].filter(Boolean).join(', ');
+    lines.push(`- **${label}:** ${cur == null ? 'not reported' : fmt(cur)}${extra ? ` (${extra})` : ''}`);
+  }
+  if (w.by_ai.length) {
+    lines.push('', '**Who did the work**', '');
+    for (const a of w.by_ai) lines.push(`- ${a.label}: ${a.completed} finished${a.failed ? `, ${a.failed} failed` : ''}`);
+  }
+  if (w.top_reason) lines.push('', `What I said was wrong most: ${w.top_reason.label} (${w.top_reason.n})`);
+  return `${lines.join('\n')}\n`;
+}
+
+/** The longest note on a task (server/util.js NOTE_MAX). */
+const NOTE_MAX = 4000;
+/**
+ * Your own note on a task, in its panel. What you're typing survives the panel redrawing (a running task's panel
+ * refreshes as it reports progress) until you save it or open another task.
+ */
+function noteSection(t) {
+  if (S.data.demo) return t.note ? `<div class="section task-note"><h4>Your note</h4><p class="pre">${esc(t.note)}</p></div>` : '';
+  const draft = S.noteDraft?.id === t.id ? S.noteDraft.text : null;
+  const text = draft ?? t.note ?? '';
+  return `<div class="section task-note"><h4><label for="task-note">Your note</label></h4>
+    <textarea class="input" id="task-note" data-id="${t.id}" rows="${Math.min(8, Math.max(2, text.split('\n').length))}" maxlength="${NOTE_MAX}" placeholder="Anything to remember about this. Only you see it, and it’s never sent to an AI." aria-describedby="note-state">${esc(text)}</textarea>
+    <div class="form-actions"><button type="button" class="btn small" data-action="save-note" data-id="${t.id}">Save note</button><span class="faint small" id="note-state" aria-live="polite">${draft != null && draft !== (t.note ?? '') ? 'Not saved yet' : 'Ctrl+Enter saves'}</span></div></div>`;
 }
 
 /** The newest finished task still waiting for your rating, other than this one. */
@@ -4221,6 +4441,7 @@ async function onSubmit(e) {
   if (!form) return;
   e.preventDefault();
   const kind = form.dataset.form;
+  if (['ask', 'team-quick', 'ask-tool'].includes(kind)) rememberPrompt(form.querySelector('.command-input')?.value);
   if (kind === 'team-quick') {
     const goal = String(new FormData(form).get('goal') ?? '').trim();
     if (!goal) return;
@@ -4791,6 +5012,9 @@ const ACTIONS = {
     const t = AUTO_TEMPLATES[Number(el.dataset.template)];
     openAutomation(t ? { ...t, schedule: { ...t.schedule } } : {});
   },
+  'automation-history'(el) {
+    openAutomationHistory(el.dataset.id);
+  },
   'edit-automation'(el) {
     const a = S.data.automations?.find((x) => x.id === Number(el.dataset.id));
     if (a) openAutomation(a);
@@ -5038,6 +5262,57 @@ const ACTIONS = {
   'jump-to'(el) {
     jumpToSetting(el.dataset.to);
   },
+  /** Task panel: saves the whole task as a Markdown report. */
+  async 'task-report'(el) {
+    const t = S.data.tasks.find((x) => String(x.id) === el.dataset.id);
+    if (!t) return;
+    el.disabled = true;
+    try {
+      const detail = await api(`/api/tasks/${t.id}`);
+      const slug = t.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'task';
+      saveFile(`${slug}-report.md`, taskReport(t, detail), 'text/markdown');
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      el.disabled = false;
+    }
+  },
+  /** Task panel: pins or unpins the task. */
+  async 'task-pin'(el) {
+    const t = S.data.tasks.find((x) => String(x.id) === el.dataset.id);
+    if (!t) return;
+    el.disabled = true;
+    try {
+      const r = await api(`/api/tasks/${t.id}/pin`, { method: 'PUT', body: { pinned: !t.pinned } });
+      t.pinned = r.pinned;
+      S.tasksStale = true;
+      await openTask(t.id, { refresh: true });
+      $('#modal-root [data-action="task-pin"]')?.focus();
+      toast(r.pinned ? 'Pinned. It’s listed first on Tasks and kept by the clean-up.' : 'Unpinned');
+    } catch (err) {
+      el.disabled = false;
+      toast(err.message, true);
+    }
+  },
+  /** Task panel: saves your note (empty removes it). */
+  async 'save-note'(el) {
+    const box = $('#task-note');
+    const t = S.data.tasks.find((x) => String(x.id) === el.dataset.id);
+    if (!box || !t) return;
+    el.disabled = true;
+    try {
+      const r = await api(`/api/tasks/${t.id}/note`, { method: 'PUT', body: { note: box.value } });
+      t.note = r.note;
+      S.noteDraft = null;
+      S.tasksStale = true;
+      const state = $('#note-state');
+      if (state) state.textContent = r.note ? 'Saved' : 'Note removed';
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      el.disabled = false;
+    }
+  },
   /** Task panel: opens the next finished task waiting for a rating, with focus on its Good button. */
   async 'next-to-rate'(el) {
     const n = nextToRate(el.dataset.from);
@@ -5172,6 +5447,8 @@ const ACTIONS = {
     S.data = null;
     // Which projects were open names your folders: the next person to sign in here starts fresh.
     writeStore('acc-proj-open', null);
+    writeStore('acc-prompts', null); // and what you typed in the command bar
+    S.prompts = null;
     S.projectOpen = null;
     S.projects = null;
     await showAuth();
@@ -5266,6 +5543,20 @@ const ACTIONS = {
     const { ingest_token } = await api(`/api/integrations/${el.dataset.id}/ingest-token`, { method: 'POST' });
     $('#ingest-section').innerHTML = `<label class="field-label">Report tasks from your scripts</label>${ingestHelp({ id: Number(el.dataset.id) }, ingest_token)}`;
     toast('New ingest token created. The old one no longer works.');
+  },
+  /** Statistics: copies Your week as Markdown (or saves it as a file if copying isn't allowed). */
+  async 'copy-week'(el) {
+    const w = S.stats?.week;
+    if (!w) return;
+    const text = weekMarkdown(w);
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('Copied your week as Markdown');
+    } catch {
+      saveFile(`my-ai-week-${w.to}.md`, text, 'text/markdown');
+      toast('Couldn’t copy, so it’s saved as a file instead');
+    }
+    el.focus();
   },
   async copy(el) {
     const target = document.getElementById(el.dataset.target);
@@ -5404,6 +5695,16 @@ async function onChange(e) {
     $('#au-date-field').hidden = el.value !== 'once';
     $('#au-at-field').hidden = el.value === 'manual';
     $('#au-at-label').textContent = el.value === 'hour' ? 'Minutes past the hour' : 'At';
+    return;
+  }
+  if ('desktopQuiet' in el.dataset) {
+    try {
+      await api('/api/settings', { method: 'PUT', body: { desktop: { quiet: el.value } } });
+      toast(el.value === 'off' ? 'Quiet hours turned off' : `No Windows notifications from ${el.selectedOptions[0].textContent}`);
+      await load({ force: true });
+    } catch (err) {
+      toast(err.message, true);
+    }
     return;
   }
   if ('desktopShortcut' in el.dataset) {
@@ -5563,6 +5864,11 @@ async function boot() {
       } else if (e.target.id === 'project-search') {
         S.projectQuery = e.target.value;
         $('#project-list').innerHTML = projectListHtml();
+      } else if (e.target.id === 'task-note') {
+        // Kept while the panel redraws; "Not saved yet" until you save.
+        S.noteDraft = { id: Number(e.target.dataset.id), text: e.target.value };
+        const state = $('#note-state');
+        if (state) state.textContent = 'Not saved yet';
       }
     });
     document.addEventListener('keyup', (e) => {
@@ -5591,6 +5897,11 @@ async function boot() {
       if (e.target.id === 'chat-input' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         e.target.form.requestSubmit();
+        return;
+      }
+      if (e.target.id === 'task-note' && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        $('#modal-root [data-action="save-note"]')?.click();
         return;
       }
       if (e.target.id === 'fu-text' && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
@@ -5635,6 +5946,11 @@ async function boot() {
           closeModal();
           location.hash = `#${next}`;
         }
+        return;
+      }
+      // Up and Down in the command bar: what you asked before.
+      if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !mod && !e.altKey && !e.shiftKey && e.target.classList?.contains('command-input')) {
+        if (stepPrompt(e.target, e.key === 'ArrowUp' ? -1 : 1)) e.preventDefault();
         return;
       }
       // Left and Right move between the buttons of a filter row (Tasks, Alerts, Statistics, Settings links); Enter or

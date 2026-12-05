@@ -62,11 +62,12 @@ The desktop app keeps its data in `%APPDATA%\Meridian\data`. It syncs, raises al
 
 - **The window** has no Windows title bar: the top row (tabs and explorer header) is the bar. Drag it to move the window, double-click to maximize; minimize, maximize and close are Windows' own buttons in the app's colors.
 - **Closing the window** quits the app, unless tasks are running: then it asks whether to keep them going in the background. **Settings → Desktop app** can keep it running in the system tray every time, and start it in the tray when you sign in to Windows.
-- **Windows notifications** show new alerts while the app isn't in front, including "AI team finished" and "Task failed" for tasks you started. Click one to open it.
+- **Windows notifications** show new alerts while the app isn't in front, including "AI team finished" and "Task failed" for tasks you started. Click one to open it. **Quiet hours** in Settings → Desktop app (for example 10 pm to 7 am) hold them back overnight; the alerts still wait on the Alerts page.
 - **Backups:** **Settings → Backup** saves your tools, tasks and results, conversations, alerts and settings to a JSON file, and restores from one. Backups never include your password, API keys or ingest tokens, so the file is safe to keep; you add keys again after restoring. The code is on GitHub; your data stays on your computer and in the backups you save.
 - **Updates:** the app checks this project's GitHub releases every few hours and lets you know when there's a new version. Only the newest version's alert is kept, and it clears itself once that version is installed. **Settings → Updates** shows what's new and installs it: the app downloads the installer, checks it against the release (size and GitHub's SHA-256 checksum), closes, updates in place and opens again, with your data kept. It won't install while tasks are running. Public releases are read directly; while the repository is private, the check and download use your GitHub CLI sign-in (`gh auth login`), and the app never handles the token. Turn the automatic check off under **Settings → Desktop app**.
 - **Shortcuts stay on the installed app:** Electron writes a Start menu shortcut named after the program, pointing at whichever copy of `Meridian.exe` first asks whether it can show Windows notifications. So on Windows only the installed copy shows notifications (or asks); test and development copies don't, and never take over Meridian's shortcut. If a shortcut still points at another copy, that copy hands off to the installed Meridian when opened and closes, and the installed Meridian points its Start menu, desktop and taskbar shortcuts back at itself (`electron/identity.js`). Copies started with their own folders (`--user-data-dir`, `ACC_DATA_DIR`) are left alone.
-- **Exports:** **Usage & Costs** downloads the last 30 days as CSV. A task's result and a whole conversation each save as a Markdown file.
+- **Exports:** **Usage & Costs** downloads the last 30 days as CSV. A task's result, a whole task (**Save report**) and a whole conversation each save as a Markdown file.
+- **At this pace** on Usage & Costs says where this month's reported spend would end if the rest of the month cost what the days so far did, and whether that's within your ceiling and each tool's budget. It's a guide from the 3rd of the month on, not a bill: providers report late, and plan usage has no per-token cost.
 - **The layout** works like a code editor:
   - An icon bar on the left for each section.
   - An **Explorer** with your connected tools, what's running and what's up next.
@@ -224,6 +225,13 @@ With a folder, you can give the team a **check command**, such as `npm test`, `p
 - **It asks first when the AI changed what the command runs.** If the AI changed `package.json`, a Makefile, `pyproject.toml`, a test runner's config, or a script the command names (including in the attempt a task picks up from), the team stops with **Run the check** and **Skip it**, and you get an alert. With no answer in 30 minutes, the check is skipped and the team carries on.
 - If the program isn't installed, the step is skipped and the team carries on without it.
 
+## Pins, notes and reports
+
+- **Pin** a task in its panel to list it first on Tasks (with a **Pinned** filter, and first in the palette) and keep it when the clean-up in Privacy & data removes old work.
+- **Your note** in a task's panel is for anything you want to remember about it (up to 4,000 characters; Ctrl+Enter saves). The row shows its first line and the Tasks search finds it. Notes stay on this computer and in your backups, and are never sent to an AI: the assistant's view of your tasks leaves them out.
+- **Save report** saves the whole task as a Markdown file: what it was, who ran it and when, why that AI, your note, each step of an AI team, the result, the files it changed and how you rated it.
+- **The command bar remembers:** press **Up** in it to bring back what you asked before (the last 30, on this computer, forgotten when you sign out). It never replaces something you've started typing.
+
 ## What a task changed
 
 When an assistant task or an AI team works in a folder, its panel lists **What changed**: every file it added, changed or deleted, with the lines added and removed, and a line-by-line diff of each text file when you open it. **Open** next to the folder shows it in File Explorer.
@@ -259,6 +267,7 @@ Each one runs as an assistant task or an AI team task (either optionally in a pr
 - Every run goes through smart routing, shows up in Tasks with live progress, and alerts you when it finishes, like a task you start yourself.
 - **Run now** tries one straight away; its switch pauses one without deleting it.
 - **Pause all** stops every scheduled run until you resume, for example while you're travelling or saving your plans' usage. Runs that come due in between are skipped, not caught up, and a one-time run whose time passed is turned off with a note. Saved prompts and Run now still work.
+- **History** on its card lists its runs, newest first (the latest 50 the app still has), with how each went, how long it took and how you rated it, and a line on how they went overall ("9 of 10 finished runs succeeded · usually takes 3 min").
 - Runs happen while the app is open or in the tray. A run that was due while the app was closed is skipped and noted, instead of starting late or several times at once.
 - The overview's **Up next** lists the next runs. Start from one of the ideas on the page or write your own.
 
@@ -301,6 +310,7 @@ In the demo, Projects shows sample folders and sessions; Resume and Open folder 
 The **Statistics** page fits on about one screen:
 
 - A strip of this month's totals: tokens, requests, AI runs, AI team tasks and the busiest day.
+- **Your week:** the last 7 days next to the 7 before: work your AIs finished (and how much failed), sessions in your AI apps, automation runs, your ratings, tokens and reported spend, which AI did the work, and what you said was wrong most. **Copy as Markdown** puts it on the clipboard for notes or a message, with figures only, no task names or results.
 - Tokens per day for 30 days with a 7-day average, and each tool's share of this month's tokens.
 - How each AI did on the work it ran here: success rate, typical time, how often its work passed the first review, approvals it gave, and how you rated its work.
 - What your ratings taught Automatic: for each kind of work, how far your ratings lean it toward or away from each AI, what you said was wrong most, and your latest ratings, each a link to what you rated. See all lists every rating, newest first, filtered by AI, kind of work or Good and Not good, removes any one (with Undo), and downloads them as CSV. Above them, recent work waiting for your rating.
@@ -400,7 +410,7 @@ Meridian keeps everything in one folder on your computer. There's no analytics, 
   - To GitHub for the update check.
   - Nowhere else.
 - **Controls:**
-  - **Keep finished work for** deletes finished tasks and their results, conversations, alerts, activity and routing notes older than 30, 90 or 180 days or a year, once a day. It asks first, saying how much goes now. Running work, automations, tools and the daily usage numbers stay.
+  - **Keep finished work for** deletes finished tasks and their results, conversations, alerts, activity and routing notes older than 30, 90 or 180 days or a year, once a day. It asks first, saying how much goes now. Running work, tasks you pinned, automations, tools and the daily usage numbers stay.
   - **Sessions from AI apps** can be hidden, or listed without what you first typed in them.
   - **Ratings** are deleted with the task or conversation they rate. **Remove** on a rating in Statistics → See all deletes that one (**Undo** puts it back for 10 minutes, from memory only), **Clear all ratings** deletes them all, and **Let my ratings steer Automatic** in Settings turns off their effect.
 - **Your copy:** download everything as a readable JSON file, without your password or keys.
