@@ -1174,7 +1174,9 @@ body { background: var(--bg); }
 kbd { display: inline-block; font: 500 10.5px/1.6 ui-monospace, 'Cascadia Code', Consolas, monospace; padding: 0 5px; border: 1px solid var(--border-strong); border-bottom-width: 2px; border-radius: 4px; background: var(--surface-2); color: var(--text-2); }
 
 /* Frame */
-.wb { display: grid; grid-template-columns: 48px var(--side-w) minmax(0, 1fr); height: calc(100% - var(--status-h)); }
+/* `clip`: nothing inside (such as a screen-reader-only label far down a long page) can make the window itself scroll,
+   which would slide the whole frame up and leave a gap above the status bar. */
+.wb { display: grid; grid-template-columns: 48px var(--side-w) minmax(0, 1fr); height: calc(100% - var(--status-h)); overflow: clip; }
 .wb-activity { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0; background: var(--bg); border-right: 1px solid var(--border-sub); padding-left: env(safe-area-inset-left, 0px); overflow-y: auto; scrollbar-width: none; }
 .wb-logo { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; margin-bottom: 8px; background: var(--primary-bg); color: var(--primary-fg); }
 .wb-logo svg { width: 15px; height: 15px; }
@@ -1627,6 +1629,71 @@ pre.diff:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px;
 .rated svg { width: 12px; height: 12px; }
 .rated .good svg { color: var(--ok); }
 .rated .poor svg { color: var(--err); transform: rotate(180deg); }
+/* After Not good: what was wrong (optional). */
+.rate-why { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-left: 4px; }
+.rate-why > span { margin-right: 1px; }
+.chip.rate-reason { padding: 3px 10px; font-size: 12px; }
+.chip.rate-reason[aria-pressed="true"] { background: var(--err-dim); color: var(--err); }
+
+/* A chat reply's Good / Not good and Copy, beside the bubble. They show when you point at the reply or tab to them; a
+   rating you gave stays, right beside the reply, while the other buttons fold away (still there for screen readers). */
+.bubble-tools { align-self: flex-end; display: inline-flex; align-items: center; flex-shrink: 0; }
+.bubble-tools > * + * { margin-left: 4px; }
+.bubble-tools .bubble-copy { align-self: auto; }
+@media (hover: hover) {
+  .msg.ai:not(:hover):not(:focus-within) .bubble-tools.rated > :not([aria-pressed="true"]) { width: 0; padding: 0; border-width: 0; margin-left: 0; overflow: hidden; }
+}
+/* In a narrow chat (the side panel), the buttons get their own row under the reply, so the text keeps its width. */
+.msgs { container-type: inline-size; }
+@container (max-width: 560px) {
+  .msg.ai { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 9px; row-gap: 4px; }
+  .msg.ai .bubble { justify-self: start; max-width: 100%; }
+  .msg.ai .bubble-tools { grid-column: 2; justify-self: start; align-self: start; }
+}
+.bubble-rate {
+  display: inline-grid; place-items: center; width: 24px; height: 22px; padding: 0; border-radius: 12px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text-3); opacity: 0; transition: opacity 0.12s, color 0.12s;
+}
+.bubble-rate svg { width: 12px; height: 12px; }
+.bubble-rate.down svg { transform: rotate(180deg); }
+.bubble-rate:hover { color: var(--text); border-color: var(--border-strong); }
+.msg.ai:hover .bubble-rate, .bubble-rate:focus-visible, .bubble-rate[aria-pressed="true"] { opacity: 1; }
+.bubble-rate[aria-pressed="true"] { background: var(--ok-dim); color: var(--ok); border-color: transparent; }
+.bubble-rate.down[aria-pressed="true"] { background: var(--err-dim); color: var(--err); }
+.bubble-rate:focus-visible, .bubble-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (hover: none) { .bubble-rate { opacity: 1; } }
+.reply-why { margin: -4px 0 2px 31px; }
+.reply-why .rate-why { margin-left: 0; }
+
+/* Statistics: what your ratings taught Automatic. */
+.rate-card { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+.rate-card .lineup-label { margin-top: 0; }
+.lean-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px 18px; }
+.lean-kind { min-width: 0; }
+.lean-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12.5px; padding-bottom: 5px; border-bottom: 1px solid var(--border-sub); margin-bottom: 4px; }
+.lean-row { display: grid; grid-template-columns: minmax(0, 1fr) 64px 38px; align-items: center; gap: 8px; padding: 4px 0; font-size: 12.5px; color: var(--text-2); }
+.lean-row .cell-tool { gap: 7px; color: var(--text-2); }
+.lean-row b { text-align: right; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.lean { position: relative; height: 6px; border-radius: 3px; background: var(--surface-2); }
+.lean::after { content: ''; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--border-strong); }
+.lean i { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+.lean i.pos { left: 50%; background: var(--ok); }
+.lean i.neg { right: 50%; background: var(--err); }
+.rate-reasons { margin: 12px 0 0; line-height: 1.6; }
+.rate-off { margin-bottom: 12px; background: var(--surface-2); color: var(--text-2); }
+/* A latest rating: who and what stay whole; a long title shortens. */
+.rated-title { display: flex; align-items: baseline; gap: 5px; min-width: 0; white-space: nowrap; }
+.rated-title .rated-what { flex-shrink: 0; }
+.rated-title button.link { display: block; min-width: 0; max-width: 100%; font-size: inherit; text-align: left; }
+.rated-title .ellipsis { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.route-row.rating-row { grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; }
+.rated-mark { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; }
+.rated-mark svg { width: 12px; height: 12px; }
+.rated-mark.good { background: var(--ok-dim); color: var(--ok); }
+.rated-mark.poor { background: var(--err-dim); color: var(--err); }
+.rated-mark.poor svg { transform: rotate(180deg); }
+.rating-row .link { font-size: inherit; }
+@media (max-width: 900px) { .rate-card { grid-template-columns: minmax(0, 1fr); } }
 
 /* An AI team's check: what it printed, and the question when it waits for your OK. */
 pre.check-out { margin-top: 8px; max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

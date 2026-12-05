@@ -27,7 +27,7 @@ One dashboard for your AI tools: what's running, what's next, what you've spent,
 **Highlights**
 
 - **Your accounts, no API keys:** connect Claude Code, Codex, Gemini, GitHub Copilot and Cursor with the accounts you already use.
-- **Smart routing and teams:** each request goes to the AI best suited to it, and your **Good** / **Not good** ratings steer it toward the AIs whose work you like. An **AI team** splits work into plan, build, review and fix, can run your tests after the build and fix what fails, and **Ask all** compares every AI's answer.
+- **Smart routing and teams:** each request goes to the AI best suited to it, and your **Good** / **Not good** ratings (of results, chat replies and each AI's part in a team) steer it toward the AIs whose work you like. An **AI team** splits work into plan, build, review and fix, can run your tests after the build and fix what fails, and **Ask all** compares every AI's answer.
 - **Search inside everything:** Ctrl+P finds words inside results, what each AI in a team wrote, conversations and the files tasks changed.
 - **See what changed, and put it back:** a task that works in a folder lists every file it added, changed or deleted, with a line-by-line diff of each. One click undoes it, leaving alone anything you've changed since.
 - **Projects:** every folder your AI apps worked in, with their sessions. **Resume** opens one again in its own app, right where it left off.
@@ -160,8 +160,15 @@ With the assistant on **Automatic** (Settings → Assistant), every request goes
    - An AI near its plan limit is used less, and one at its limit is skipped. Codex reports its limits; the others don't.
    - Among equally good AIs, the one used least today goes first, so no plan sits idle.
 4. **Reliability:** an AI whose recent runs here failed (signed out, blocked, timing out) is tried after the others.
-5. **Your ratings:** **Good** and **Not good** under a task's result, and under each answer in Ask all, lean Automatic toward or away from that AI for that kind of work, from your ratings of the last 90 days. The lean is at most 10% either way: enough to settle a close call between AIs that are about as strong, never enough on its own to outweigh a step of strength, a plan limit or a run that just failed. Once a few ratings have changed a choice, the reason says so. Press a rating again to clear it. Statistics shows them for each AI.
+5. **Your ratings:** rate an AI's work **Good** or **Not good** and Automatic leans toward or away from that AI for that kind of work, from your ratings of the last 90 days.
+   - **What you can rate:** a task's result, each answer in Ask all, each AI's part in an AI team (its plan, work, review or diagnosis, at the step where it did it), and each chat reply (point at a reply to see the thumbs).
+   - **Which work it counts for:** a review counts toward picking the next reviewer, a plan toward planners and a diagnosis toward debugging; everything else counts for the kind of request it was.
+   - **Saying why:** **Not good** asks, optionally, what was wrong: wrong or made up, incomplete, not what you asked, too slow or too long.
+   - **How much:** the lean is at most 10% either way: enough to settle a close call between AIs that are about as strong, never enough on its own to outweigh a step of strength, a plan limit or a run that just failed. Once a few ratings have changed a choice, the reason says so.
+   - **Your control:** press a rating again to clear it. **Statistics → What your ratings taught Automatic** shows each AI's lean for each kind of work, what you said was wrong most, and your latest ratings. **Let my ratings steer Automatic** in Settings turns the lean off without deleting your ratings, and **Clear all ratings** on Statistics deletes them.
 6. **Hand-over:** if the AI it picked can't take the work at all (not installed, or its account can't use it), the next best AI gets it, and the task (**Handed over**) or the chat says so. Gemini CLI signed in with a personal Google account is one: Google now sends those accounts to Antigravity, so Meridian marks Gemini CLI not ready with that reason until you sign in there with a Workspace or paid account, or press **Check again** on its page. Connect **Gemini (Antigravity)** to use Gemini with a personal account.
+
+<p align="center"><img src="docs/screenshots/ratings.png" width="760" alt="Statistics: how your ratings lean Automatic for each kind of work, what you said was wrong most, and your latest ratings"><br><sub>What your ratings taught Automatic, on Statistics (demo data).</sub></p>
 
 The command bar shows where a request will go as you type. Background tasks and the AI team's roles are routed the same way. A task's panel says, under **Why this AI**, which kind of work it was taken for and why that AI was picked. Pick a specific AI in Settings or the chat to turn routing off.
 
@@ -290,6 +297,7 @@ The **Statistics** page fits on about one screen:
 - A strip of this month's totals: tokens, requests, AI runs, AI team tasks and the busiest day.
 - Tokens per day for 30 days with a 7-day average, and each tool's share of this month's tokens.
 - How each AI did on the work it ran here: success rate, typical time, how often its work passed the first review, approvals it gave, and how you rated its work.
+- What your ratings taught Automatic: for each kind of work, how far your ratings lean it toward or away from each AI, what you said was wrong most, and your latest ratings, each a link to what you rated.
 - What kinds of requests you send, where Automatic sent them, and how much input each tool reused from its cache.
 - The latest routing decisions with their reasons (the rest are one click away).
 
@@ -374,6 +382,7 @@ Meridian keeps everything in one folder on your computer. There's no analytics, 
 - **Controls:**
   - **Keep finished work for** deletes finished tasks and their results, conversations, alerts, activity and routing notes older than 30, 90 or 180 days or a year, once a day. It asks first, saying how much goes now. Running work, automations, tools and the daily usage numbers stay.
   - **Sessions from AI apps** can be hidden, or listed without what you first typed in them.
+  - **Ratings** are deleted with the task or conversation they rate. **Clear all ratings** on Statistics deletes them all, and **Let my ratings steer Automatic** in Settings turns off their effect.
 - **Your copy:** download everything as a readable JSON file, without your password or keys.
 - **Delete everything:** after your password and typing DELETE, erases your account, tools and keys, usage, tasks and results, conversations, alerts, automations, settings and the app's working folders, and compacts the database so nothing lingers in it. The app then starts over with a new setup code. The AI apps you connected keep their own history; manage that in each app.
 - **About:**
@@ -384,7 +393,7 @@ Meridian keeps everything in one folder on your computer. There's no analytics, 
 The interface loads nothing from other sites. Its typeface (Inter, SIL Open Font License) ships with the app, so opening it never contacts a font service, and the Content Security Policy allows only the app's own origin.
 
 **Accessibility:**
-- **Keyboard:** a "Skip to content" link appears first when you press Tab, and every control works with the keyboard. Dialogs keep focus inside them and return it to where you were when they close.
+- **Keyboard:** a "Skip to content" link appears first when you press Tab, and every control works with the keyboard. Dialogs keep focus inside them and return it to where you were when they close, and a page that refreshes itself keeps focus on the control you were on.
 - **Screen readers:** errors are announced right away, other messages politely, and the map has a table alternative.
 - **Readability:** secondary text meets WCAG AA contrast in both themes.
 - **Motion:** "Reduce motion" in Windows turns off the animations.
@@ -406,6 +415,7 @@ The interface loads nothing from other sites. Its typeface (Inter, SIL Open Font
 - **The AI team's check** is the one place Meridian runs a program in your folder, and only the command you typed for that folder: no AI can set or change it, an AI team the chat starts has no folder (so no check), and the command runs without a shell. It does run the project's code, including the AI's changes, so it's off until you choose a command, and when the AI changed a file that decides what the command runs, the team waits for your OK. The check's output goes to the AIs as data, with instructions to treat it that way.
 - **What a task changed** is worked out by reading files, never by running git or anything else in the folder, so a repository's own settings (hooks, filters, `fsmonitor`) can't make Meridian run a program. Links and junctions are never followed out of the folder, and only the files' differences are kept, on this computer.
 - **Put back** writes only files it recorded for that task, only inside the task's folder, and only when each file is still exactly as the task left it. Recorded paths that could lead out of the folder (`..`, links, junctions, drive or stream names) or into `.git` are refused, and a backup can't supply what Put back writes.
+- **Ratings** are only ever set by you, in the interface: no AI, assistant tool or automation can rate work, so an AI can't vote for itself. A rating can only be given to work that AI really did on that task (or a reply it really wrote), and restoring a backup checks every rating again the same way.
 - Task names, errors and results that come from other tools are passed to Claude as data, and its instructions say to treat them that way. Background tasks get only read access plus progress reporting, so text inside a reported task can't make one change your settings.
 
 ## Run it as a server
@@ -506,7 +516,7 @@ Add a module in `server/adapters/` and list it in `server/adapters/index.js`. Th
 - `public/map.js`: the interactive map: its model (places, routes, regions, hand-offs) and the pan, zoom and search.
 - `server/team.js`: AI team tasks (who does each role, the plan → build → review → debug → fix → final check stages, the check runs between them, hand-overs when an AI fails, picking up a stopped task) and Ask all (parallel answers without waiting on a slow one, then a combined one).
 - `server/checks.js`: the AI team's check: reading the command you typed (no shell), running it in the folder with a time limit, and which changed files mean it asks you first.
-- `server/ratings.js`: your Good / Not good ratings, and how they lean smart routing for each kind of work.
+- `server/ratings.js`: your Good / Not good ratings (results, Ask all answers, each AI's part in a team, chat replies) with the reasons you gave, what can be rated on a task, and how they lean smart routing for each kind of work.
 - `server/search.js`: search inside everything for Ctrl+P: results, AI team and Ask all outputs, conversations, changed files and automations.
 - `server/folders.js`: which folders have work running in them, so tasks run side by side but never two in the same folder.
 - `server/backup.js`: backups as a JSON file (tools, tasks, conversations, alerts, automations and settings), without secrets, and restoring them.
@@ -515,7 +525,7 @@ Add a module in `server/adapters/` and list it in `server/adapters/index.js`. Th
 - `server/router.js`: smart routing: what kind of task a request is, and which ready AI suits it best, weighed for plan headroom, cost, recent failures, your ratings and spread.
 - `server/local/git-guard.js`: the push check for git tasks: a hook, set only in that run's environment, that refuses pushes which would overwrite or delete history on the remote, then runs the repository's own hook.
 - `server/blocked.js`: AI apps that are signed in but whose account can't use them (Gemini CLI with a personal Google account): marked not ready, with the reason, until the sign-in changes or you press Check again.
-- `server/stats.js`: the Statistics page's figures.
+- `server/stats.js`: the Statistics page's figures, including what your ratings taught Automatic.
 - `server/eta.js`: progress history, finish estimates, and stall and overdue detection.
 - `server/claude.js`: the shared Claude API client, the built-in assistant tool, and token recording.
 - `scripts/dev-fake-claude.js`: development only. It runs the server against a scripted stand-in for Claude, so you can click through the chat without an API key.

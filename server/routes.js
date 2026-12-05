@@ -15,10 +15,10 @@ import { ToolInputError } from './assistant-tools.js';
 import { chooseEngine, listEngines } from './engine-list.js';
 import { LOCAL_ADAPTERS } from './adapters/local.js';
 import { openConsole, forgetResolved } from './local/cli.js';
-import { createThread, deleteThread, listThreads, renameThread, sendMessage, stopThread, threadView } from './assistant.js';
+import { createThread, deleteThread, listThreads, rateReply, renameThread, sendMessage, stopThread, threadView } from './assistant.js';
 import { ROLES, answerCheck, cleanFolder, lineupView, startTeamTask, teamRunningCount } from './team.js';
 import { checkFor } from './checks.js';
-import { rateTask, rateable, ratingsFor } from './ratings.js';
+import { clearRatings, forgetRatings, rateTask, rateable, ratingsFor } from './ratings.js';
 import { searchEverything } from './search.js';
 import { makeBackup, restoreBackup } from './backup.js';
 import { backUpNow, cloudSyncView, deleteCloudBackups, disableCloudSync, enableCloudSync, keepThroughRestore, listCloudBackups, restoreFromCloud } from './cloud-sync.js';
@@ -260,6 +260,7 @@ export function apiRoutes(app) {
       s.spike_multiplier = n;
     }
     if ('assistant_web_search' in body) s.assistant_web_search = Boolean(body.assistant_web_search);
+    if ('ratings_steer' in body) s.ratings_steer = Boolean(body.ratings_steer);
     if ('assistant_engine' in body) {
       if (!ENGINE_CHOICES.includes(body.assistant_engine)) throw new HttpError(400, 'Choose one of the listed assistants.');
       s.assistant_engine = body.assistant_engine;
@@ -317,6 +318,7 @@ export function apiRoutes(app) {
       for (const k of Object.keys(s.notify)) if (k in body.notify) s.notify[k] = Boolean(body.notify[k]);
     }
     setRaw('settings', s);
+    if ('ratings_steer' in body) forgetRatings(); // routing picks up the change at once
     if (resume) resumeAutomations();
     if (body.desktop && typeof globalThis.accApplyDesktopSettings === 'function') globalThis.accApplyDesktopSettings(s.desktop);
     if (privacyChanged) {
@@ -442,11 +444,17 @@ export function apiRoutes(app) {
     }
     res.json({ id: t.id, description: t.description, result: t.result, detail, progress, changes: taskChanges(t.id), rateable: rateable(t), ratings: ratingsFor(t.id) });
   });
-  /** Good (1), Not good (-1) or clear (0) for one AI's work on a task (ratings.js). */
+  /**
+   * Good (1), Not good (-1) or clear (0) for one AI's part of a task: its result, an Ask all answer, or in an AI team
+   * its plan, work, review or diagnosis. Not good can say why (ratings.js).
+   */
   app.post('/api/tasks/:id/rate', (req, res) => {
-    const value = Number(req.body?.value);
-    res.json(rateTask(req.params.id, { engine: String(req.body?.engine ?? ''), value }));
+    const b = req.body ?? {};
+    const part = b.part == null ? undefined : typeof b.part === 'string' ? b.part : '';
+    res.json(rateTask(req.params.id, { part, engine: typeof b.engine === 'string' ? b.engine : '', value: Number(b.value), reason: b.reason ?? null }));
   });
+  /** Clears every rating you've given (Statistics). Automatic goes back to choosing without them. */
+  app.delete('/api/ratings', (req, res) => res.json({ ok: true, cleared: clearRatings() }));
   /** Search inside results, AI team and Ask all outputs, conversations, changed files and automations (search.js). */
   app.get('/api/search', (req, res) => {
     res.json(searchEverything(typeof req.query.q === 'string' ? req.query.q : ''));
@@ -567,6 +575,12 @@ export function apiRoutes(app) {
   app.post('/api/assistant/threads/:id/stop', (req, res) => {
     stopThread(req.params.id);
     res.json({ ok: true });
+  });
+  /** Good / Not good on the reply to one of your messages; `turn` counts your messages from 0 (assistant.js). */
+  app.post('/api/assistant/threads/:id/rate', (req, res) => {
+    const b = req.body ?? {};
+    const turn = typeof b.turn === 'number' ? b.turn : typeof b.turn === 'string' && /^\d{1,6}$/.test(b.turn) ? Number(b.turn) : NaN;
+    res.json(rateReply(req.params.id, { turn, value: Number(b.value), reason: b.reason ?? null }));
   });
   app.post('/api/assistant/threads/:id/messages', async (req, res) => {
     const text = req.body?.text;

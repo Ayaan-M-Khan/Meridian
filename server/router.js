@@ -160,9 +160,11 @@ function metasByEngine() {
 
 /**
  * Ranks the ready AIs for a request. `blend` mixes kinds of work, e.g. a planner for a coding task:
- * [['planning', 0.6], ['code', 0.4]]. Returns { category, label, ranking: [{ engine, score, reasons, notes }] }.
+ * [['planning', 0.6], ['code', 0.4]]. `rateBlend` is which of your ratings count, when that differs: a reviewer is
+ * picked on its strength at the work, and on how you rated its reviews. Returns { category, label, ranking: [{ engine,
+ * score, reasons, notes }] }.
  */
-export function rankEngines(text, { needsTools = false, needsFiles = false, needsGit = false, exclude = [], blend = null, category = null } = {}) {
+export function rankEngines(text, { needsTools = false, needsFiles = false, needsGit = false, exclude = [], blend = null, category = null, rateBlend = null } = {}) {
   const c = category ? { category, label: CATEGORIES[category] } : classify(text);
   const mix = blend ?? [[c.category, 1]];
   // Running git commands needs an AI app that can be limited to git alone (GitHub Copilot, Claude Code).
@@ -183,7 +185,7 @@ export function rankEngines(text, { needsTools = false, needsFiles = false, need
       if (f.note) notes.push(f.note);
       if (f.factor <= 0.2) blocked = true; // at its limit, or its last run just failed
     }
-    const liked = preference(e.id, mix, rated);
+    const liked = preference(e.id, rateBlend ?? mix, rated);
     score *= liked.factor;
     if (liked.note) notes.push(liked.note);
     if (e.kind === 'api') {

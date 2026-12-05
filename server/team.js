@@ -143,6 +143,11 @@ const ROLE_BLEND = {
   reviewer: (cat) => [[cat, 0.7], ['analysis', 0.3]],
   debugger: (cat) => [['debug', 0.7], [cat, 0.3]],
 };
+// Which of your ratings count for a role, where that isn't the same mix: a reviewer mostly on how you rated its reviews
+// (ratings.js keeps those as 'review'), and a little on how you rated its own work of this kind.
+const RATE_BLEND = {
+  reviewer: (cat) => [['review', 0.7], [cat, 0.3]],
+};
 
 export function teamLineup({ folder = false, settings = getSettings(), text = null } = {}) {
   const ready = listEngines().filter((e) => e.ready);
@@ -158,7 +163,8 @@ export function teamLineup({ folder = false, settings = getSettings(), text = nu
     // With the goal known, each role goes to the AI best suited to that part of this kind of task,
     // weighed for plan headroom and recent failures like any routed request.
     if (cat) {
-      const ranked = rankEngines(text, { needsFiles: folder, blend: ROLE_BLEND[role](cat === 'quick' ? 'general' : cat) }).ranking.map((x) => x.engine);
+      const kind = cat === 'quick' ? 'general' : cat;
+      const ranked = rankEngines(text, { needsFiles: folder, blend: ROLE_BLEND[role](kind), rateBlend: RATE_BLEND[role]?.(kind) }).ranking.map((x) => x.engine);
       const best = ranked.find((e) => !avoid.includes(e.id)) ?? ranked[0];
       if (best) return { ...best, chosen: false };
     }

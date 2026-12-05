@@ -622,6 +622,17 @@ function schedulePoll() {
   }, ms);
 }
 
+/** Where keyboard focus is inside `root`, as a selector (and which match it is) that finds the same control after a redraw. */
+function focusSpot(root) {
+  const a = document.activeElement;
+  if (!a || a === document.body || !root.contains(a)) return null;
+  const sel = a.id ? `#${CSS.escape(a.id)}` : ['data-action', 'data-id', 'data-value', 'data-reason', 'data-turn', 'data-filter', 'data-setting', 'data-tab', 'name', 'href']
+    .filter((n) => a.hasAttribute(n)).map((n) => `[${n}="${CSS.escape(a.getAttribute(n))}"]`).join('');
+  if (!sel) return null;
+  const full = a.id ? sel : `${a.tagName.toLowerCase()}${sel}`;
+  return { sel: full, i: [...root.querySelectorAll(full)].indexOf(a) };
+}
+
 function renderPage() {
   S.charts.forEach((c) => c.destroy());
   S.charts = [];
@@ -637,9 +648,12 @@ function renderPage() {
   const key = S.page === 'tool' ? `tool-${S.toolId}` : S.page;
   // A short fade only when you move to another page, not when the same page refreshes.
   const entering = el.dataset.page !== key;
+  // When the same page redraws (a refresh, new figures), keyboard focus stays on the control it was on.
+  const spot = entering ? null : focusSpot(el);
   el.dataset.page = key;
   el.innerHTML = `<div class="page page-${S.page}${entering ? ' page-enter' : ''}">${S.loadError ? `<div class="callout err">Couldn’t refresh: ${esc(S.loadError)}</div>` : ''}${VIEWS[S.page]()}</div>`;
   AFTER[S.page]?.();
+  if (spot && !el.contains(document.activeElement)) (el.querySelectorAll(spot.sel)[spot.i] ?? el.querySelector(spot.sel))?.focus({ preventScroll: true });
   const dock = $('#dock');
   if (dock && dock.hidden === dockShown()) renderDock();
 }
@@ -952,14 +966,34 @@ function routeNote(r) {
   return `<div class="route-note" title="${esc(r.why ?? '')}">${engineById(r.engine, r.engine_label)}<span>Automatic: ${esc(r.category_label ?? 'this request')} → <b>${esc(r.engine_label)}</b>${r.from ? ` <span class="faint">(switched from ${esc(r.from)})</span>` : ''}${r.handoff ? ` <span class="faint">· ${esc(r.handoff)}</span>` : ''}</span></div>`;
 }
 
+/**
+ * Good / Not good on a chat reply: small thumbs beside Copy, on the last reply to each of your messages. They count
+ * for the AI that wrote it and the kind of request it was, so Automatic leans toward the AIs whose replies you like.
+ */
+function replyRate(turn, r, label) {
+  const v = r?.value ?? 0;
+  const from = label ? ` from ${label}` : '';
+  const why = v === -1 && r?.reason ? `: ${RATE_REASONS[r.reason] ?? r.reason}` : '';
+  const btn = (value, name, now) => `<button type="button" class="bubble-rate${value < 0 ? ' down' : ''}" data-action="rate-reply" data-turn="${turn}" data-value="${value}"
+    aria-pressed="${v === value}" aria-label="${esc(name)}" title="${esc(v === value ? `${now}. Press again to clear it.` : name)}">${ICON.thumb}</button>`;
+  return btn(1, `Good reply${from}`, 'You rated this reply good') + btn(-1, `Not good reply${from}`, `You rated this reply not good${why}`);
+}
+
 function chatItem(it, i) {
   if (it.role === 'user') return `<div class="msg user"><div class="bubble">${esc(it.text)}</div></div>${it.route ? routeNote(it.route) : ''}`;
   if (it.role === 'assistant') {
     // The AI that wrote this reply: on Automatic, different requests in one conversation can go to different AIs.
     const tid = it.engine ?? S.chat.thread?.route?.engine ?? S.chat.thread?.engine;
     const e = (tid && S.data?.engines.find((x) => x.id === tid)) || S.data?.engine;
-    const copy = it.text && !S.chat.streaming ? `<button class="bubble-copy" data-action="copy-reply" data-index="${i}" aria-label="Copy this reply" title="Copy">${ICON.check}<span>Copy</span></button>` : '';
-    return `<div class="msg ai">${e ? engineLogo(e, 'xs') : `<span class="logo xs hue-brand">${ICON.spark}</span>`}<div class="bubble md">${it.text ? md(it.text) : '<span class="typing"><i></i><i></i><i></i></span>'}</div>${copy}</div>`;
+    const idle = it.text && !S.chat.streaming;
+    const copy = idle ? `<button class="bubble-copy" data-action="copy-reply" data-index="${i}" aria-label="Copy this reply" title="Copy">${ICON.check}<span>Copy</span></button>` : '';
+    const rating = it.turn != null ? S.chat.thread?.ratings?.[it.turn] : null;
+    const rate = idle && it.turn != null && !S.data?.demo ? replyRate(it.turn, rating, e?.label) : '';
+    // After Not good: why, if you want to say (the chips stay until your next message).
+    const why = rate && rating?.value === -1 && S.chat.why === it.turn
+      ? `<div class="reply-why">${reasonChips(rating.reason, `data-action="reply-reason" data-turn="${it.turn}"`)}</div>` : '';
+    const tools = copy || rate ? `<div class="bubble-tools${rating?.value ? ' rated' : ''}">${rate}${copy}</div>` : '';
+    return `<div class="msg ai">${e ? engineLogo(e, 'xs') : `<span class="logo xs hue-brand">${ICON.spark}</span>`}<div class="bubble md">${it.text ? md(it.text) : '<span class="typing"><i></i><i></i><i></i></span>'}</div>${tools}</div>${why}`;
   }
   if (it.role === 'action') {
     const icon = it.pending ? '<span class="spin"></span>' : it.ok ? ICON.check : ICON.x;
@@ -1006,6 +1040,7 @@ async function loadThreads() {
 
 async function openThread(id) {
   S.chat.thread = await api(`/api/assistant/threads/${id}`);
+  S.chat.why = null;
   if (chatOnScreen()) renderChat();
 }
 
@@ -1022,6 +1057,7 @@ async function sendChat(text) {
   thread.items.push({ role: 'user', text });
   c.streaming = true;
   c.draft = '';
+  c.why = null; // a reply's 'Why?' chips close when you send the next message
   let current = null; // the assistant bubble being written
   let turnEngine = null; // the AI this request went to, once the server says
   const assistantBubble = () => {
@@ -1431,7 +1467,7 @@ const VIEWS = {
       <td class="r">${or(p.median_ms == null ? null : dur(p.median_ms), '—')}</td>
       <td class="r"${p.reviewed ? ` title="${esc(`${pct(p.passed_review_pct)} of its work passed the first review`)}"` : ''}>${or(p.reviewed ? `${p.passed} of ${p.reviewed}` : null, '—')}</td>
       <td class="r">${or(p.reviews ? `${p.approved} of ${p.reviews}` : null, '—')}</td>
-      <td class="r">${p.rated_good || p.rated_poor ? `<span class="rated" title="${esc(`You rated ${plural(p.rated_good, 'result')} good and ${p.rated_poor} not good`)}"><span class="good">${ICON.thumb}${p.rated_good}</span><span class="poor">${ICON.thumb}${p.rated_poor}</span></span>` : or(null, '—')}</td></tr>`).join('');
+      <td class="r">${p.rated_good || p.rated_poor ? `<span class="rated" title="${esc(`You rated its work ${plural(p.rated_good, 'time')} good and ${plural(p.rated_poor, 'time')} not good`)}"><span class="good">${ICON.thumb}${p.rated_good}</span><span class="poor">${ICON.thumb}${p.rated_poor}</span></span>` : or(null, '—')}</td></tr>`).join('');
 
     const maxCat = Math.max(1, ...st.asks.by_category.map((c) => c.count));
     const maxEng = Math.max(1, ...st.asks.by_engine.map((c) => c.count));
@@ -1453,6 +1489,41 @@ const VIEWS = {
         <div class="min0"><div class="route-title ellipsis">${esc(r.preview || r.category)}</div>${why ? `<div class="route-why ellipsis" title="${esc(why)}">${esc(why)}</div>` : ''}</div>
         <span class="tag">${esc(r.category)}</span><span class="route-time">${esc(rel(r.at))}</span></div>`;
     };
+    // What your ratings taught Automatic: for each kind of work, how far it leans toward or away from each AI you rated.
+    const rt = st.ratings;
+    const ratingsCard = (() => {
+      if (!rt) return '';
+      const head = `<div class="card-head">${ICON.thumb}<h3 id="ratings-title" tabindex="-1">What your ratings taught Automatic</h3><span class="aside">Last ${rt.window_days} days</span></div>`;
+      if (!rt.all_time) {
+        return `<section class="card">${head}${emptyBlock('No ratings yet', `Rate a task’s result, each AI’s part in an AI team, the answers in Ask all, or a reply in the chat. Automatic then leans toward the AIs whose work you like, by up to ${rt.max_pct}% for that kind of work.`)}</section>`;
+      }
+      const sign = (n) => (n > 0 ? `+${n}%` : n < 0 ? `−${-n}%` : '0%');
+      // A thin bar from the middle: right for Good, left for Not good, full length at the most ratings can move it.
+      const lean = (n) => `<span class="lean" aria-hidden="true"><i class="${n < 0 ? 'neg' : 'pos'}" style="width:${Math.min(50, (50 * Math.abs(n)) / rt.max_pct)}%"></i></span>`;
+      const kinds = rt.by_kind.map((k) => `<div class="lean-kind"><div class="lean-head"><b>${esc(k.label)}</b><span class="faint small">${plural(k.rated, 'rating')}</span></div>
+        ${k.engines.map((e) => `<div class="lean-row" title="${esc(`${e.label}: ${plural(e.up, 'Good')}, ${e.down} Not good`)}">${named(engineById(e.id, e.label), e.label)}${lean(e.lean_pct)}<b class="num">${esc(sign(e.lean_pct))}</b>
+          <span class="sr-only">${esc(`${e.up} good, ${e.down} not good`)}</span></div>`).join('')}</div>`).join('');
+      const reasons = rt.complaints.length ? `<p class="small rate-reasons"><span class="faint">What you said was wrong most:</span> ${rt.complaints.map((c) => `${esc(c.label)}: <b>${esc(c.reason_label)}</b>${c.n > 1 ? ` <span class="faint">(${c.n})</span>` : ''}`).join(' · ')}</p>` : '';
+      const where = (x) => (x.task_id ? `<button class="link" data-action="open-task" data-id="${x.task_id}"><span class="ellipsis">${esc(x.title ?? 'a task')}</span></button>`
+        : x.thread_id ? `<button class="link" data-action="open-conversation" data-id="${x.thread_id}"><span class="ellipsis">${esc(x.title ?? 'a conversation')}</span></button>`
+          : x.title ? `<span class="faint ellipsis">${esc(x.title)}</span>` : '');
+      const row = (x) => `<div class="route-row rating-row"><span class="rated-mark ${x.value > 0 ? 'good' : 'poor'}" role="img" aria-label="${x.value > 0 ? 'Good' : 'Not good'}">${ICON.thumb}</span>
+        <div class="min0"><div class="route-title rated-title"><span class="rated-what">${esc(x.engine_label)}’s ${esc(x.part_label)}</span>${where(x) ? `<span aria-hidden="true">·</span>${where(x)}` : ''}</div><div class="route-why ellipsis">${esc(x.kind)}${x.reason_label ? ` · ${esc(x.reason_label)}` : ''}</div></div>
+        <span class="route-time">${esc(rel(x.at))}</span></div>`;
+      const clear = st.demo ? '' : S.confirmClearRatings
+        ? `<div class="callout warn inline del-confirm"><span class="grow"><b>Clear all ${plural(rt.all_time, 'rating')}?</b> Automatic goes back to choosing without them. This can’t be undone.</span>
+            <button class="btn small danger" data-action="ratings-clear">${ICON.trash}Clear all ratings</button><button class="btn small ghost" data-action="ratings-clear-cancel">Keep them</button></div>`
+        : `<div class="form-actions"><button class="btn small ghost" data-action="ratings-clear-ask">${ICON.trash}Clear all ratings</button></div>`;
+      return `<section class="card">${head}
+        ${rt.steer ? '' : '<div class="callout inline rate-off">Your ratings aren’t steering Automatic right now. <a href="#settings">Turn it back on in Settings → Smart routing.</a></div>'}
+        <div class="rate-card">
+          <div class="min0">${rt.total ? `<div class="lean-grid">${kinds}</div>` : `<p class="muted small">None of your ratings are from the last ${rt.window_days} days, so they don’t lean Automatic now.</p>`}${reasons}</div>
+          <div class="min0"><div class="lineup-label">Your latest ratings</div><div class="route-list">${rt.recent.map(row).join('')}</div></div>
+        </div>
+        <p class="fine">A rating counts for the kind of work it was: a plan for planning, a review for reviewing, a diagnosis for debugging, anything else for the kind of request. Each AI moves by ${rt.max_pct}% at most, so ratings settle close calls between AIs that are about as strong, and never outweigh a stronger AI, a plan limit or a failed run.</p>
+        ${clear}</section>`;
+    })();
+
     const routes = st.recent_routes;
     const recent = routes.length
       ? `<div class="route-list">${routes.slice(0, 5).map(routeRow).join('')}</div>${routes.length > 5 ? `<details class="route-more"><summary>Show ${routes.length - 5} more</summary><div class="route-list">${routes.slice(5).map(routeRow).join('')}</div></details>` : ''}`
@@ -1471,10 +1542,11 @@ const VIEWS = {
         <section class="card"><div class="card-head"><h3>Share of tokens</h3><span class="aside">This month</span></div>${share}</section>
       </div>
       <section class="card"><div class="card-head"><h3>How your AIs perform</h3><span class="aside">Last 30 days</span></div>
-        ${perfRows ? `<div class="table-wrap"><table class="table-compact"><thead><tr><th>AI</th><th class="r">Runs</th><th>Succeeded</th><th class="r">Typical time</th><th class="r" title="How often the first review approved what this AI built">Work approved</th><th class="r" title="How often this AI approved the work it reviewed">Approvals given</th><th class="r" title="Good and Not good, from the buttons under results">You rated</th></tr></thead><tbody>${perfRows}</tbody></table></div>
+        ${perfRows ? `<div class="table-wrap"><table class="table-compact"><thead><tr><th>AI</th><th class="r">Runs</th><th>Succeeded</th><th class="r">Typical time</th><th class="r" title="How often the first review approved what this AI built">Work approved</th><th class="r" title="How often this AI approved the work it reviewed">Approvals given</th><th class="r" title="Good and Not good you gave its results, its parts in AI teams, its Ask all answers and its chat replies">You rated</th></tr></thead><tbody>${perfRows}</tbody></table></div>
           <p class="fine">Assistant tasks, AI team stages and Ask all answers. Smart routing steers work away from an AI that keeps failing here, and leans toward the AIs whose work you rate good for that kind of request.</p>`
           : emptyBlock('No runs yet', 'Start an assistant task, an AI team task or Ask all to see how each AI does.')}
       </section>
+      ${ratingsCard}
       <div class="grid-3">${asks}${cache}</div>
       <section class="card"><div class="card-head"><h3>Recent routing decisions</h3><span class="aside">Newest first</span></div>${recent}</section>`;
   },
@@ -1751,6 +1823,7 @@ const VIEWS = {
                 ${d.engines.map((e) => `<option value="${e.id}" ${cur === e.id ? 'selected' : ''} ${e.ready || cur === e.id ? '' : 'disabled'}>${esc(e.label)}${e.ready ? '' : ` · ${esc(e.reason)}`}</option>`).join('')}
               </select></label>`;
           }).join('')}</div>
+          <label class="switch summary-switch"><span><span class="switch-label">Let my ratings steer Automatic</span><span class="faint small">Your Good and Not good from the last 90 days lean each kind of work toward the AIs whose work you like, by up to 10%. Off keeps your ratings but stops using them. <a href="#stats">See what they changed</a></span></span><input type="checkbox" data-setting="ratings_steer" ${st.ratings_steer !== false ? 'checked' : ''} ${dis}></label>
         </section>
 
         <section class="card span-2"><div class="card-head">${ICON.team}<h3>AI team</h3></div>
@@ -3047,16 +3120,23 @@ async function openTask(id, { refresh = false } = {}) {
   try {
     const detail = await api(`/api/tasks/${t.id}`);
     if (S.openTask?.id !== t.id) return;
+    // Each AI's part can be rated on its own: each answer in Ask all, and in an AI team each AI's plan, work, review
+    // and diagnosis, at the first step where it did that part (a builder's fixes are part of its work).
+    const rateable = detail.rateable ?? [];
+    const offered = new Set();
     for (const s of detail.detail?.stages ?? []) {
       const box = document.getElementById(`tl-out-${s.key}`);
-      // A check step's output is what the command printed, shown as it is; an AI's is Markdown. Each AI that answered
-      // in Ask all can be rated on its own answer.
-      const rateHere = t.team?.mode === 'compare' && s.key.startsWith('answer-') && detail.rateable?.includes(s.engine) ? rateRow(t.id, s.engine, s.engine_label, detail.ratings?.[s.engine]) : '';
+      const part = t.team?.mode === 'compare' ? (String(s.key).startsWith('answer-') ? 'answer' : null) : s.role;
+      const key = `${part}:${s.engine}`;
+      const can = part && s.status === 'done' && !s.kept && !offered.has(key) && rateable.some((x) => x.part === part && x.engine === s.engine);
+      if (can) offered.add(key);
+      const rateHere = can ? rateRow(t.id, part, s.engine, s.engine_label, detail.ratings?.[key]) : '';
+      // A check step's output is what the command printed, shown as it is; an AI's is Markdown.
       if (box && s.output) {
         box.innerHTML = s.role === 'check'
           ? `<details><summary>What the check printed</summary><pre class="code check-out">${esc(s.output)}</pre></details>`
           : `<details><summary>What ${esc(s.engine_label)} wrote</summary><div class="md tl-md">${md(s.output)}</div></details>${rateHere}`;
-      }
+      } else if (box && rateHere) box.innerHTML = rateHere;
     }
     const box = $('#task-detail');
     if (box && detail.result) {
@@ -3066,9 +3146,9 @@ async function openTask(id, { refresh = false } = {}) {
         <div class="form-actions"><button class="btn small" data-action="copy" data-target="task-result-raw">Copy result</button>
           <button class="btn small" data-action="save-result" data-name="${esc(t.name)}">${ICON.download}Save as file</button></div>
         ${(() => {
-          // Rate the AI that did the work (an AI team's builder); Ask all's answers are rated one by one above.
-          const who = t.team?.mode !== 'compare' ? detail.rateable?.[0] : null;
-          return who ? rateRow(t.id, who, S.data.engines.find((e) => e.id === who)?.label ?? who, detail.ratings?.[who]) : '';
+          // Rate the AI that did an assistant task; an AI team's and Ask all's parts are rated one by one above.
+          const who = !t.team ? rateable.find((x) => x.part === 'result')?.engine : null;
+          return who ? rateRow(t.id, 'result', who, S.data.engines.find((e) => e.id === who)?.label ?? t.runner_label ?? who, detail.ratings?.[`result:${who}`]) : '';
         })()}</div>`);
     }
     if (box && detail.changes) box.insertAdjacentHTML('beforebegin', changesSection(detail.changes, t));
@@ -3162,11 +3242,45 @@ function diffHtml(f) {
   return `${f.note ? `<p class="faint small chg-note">${esc(f.note)}</p>` : ''}<pre class="diff" tabindex="0" aria-label="${esc(`Changes to ${f.path}`)}"><code>${f.diff.split('\n').map((l) => `<span class="${cls(l)}">${esc(l) || ' '}</span>`).join('')}</code></pre>`;
 }
 
-/** Good / Not good for one AI's work on a task. Automatic leans a little toward the AIs you rate well (ratings.js). */
-function rateRow(taskId, engine, label, current) {
-  const btn = (value, text) => `<button type="button" class="btn small ghost rate-btn${value < 0 ? ' down' : ''}" data-action="rate" data-id="${taskId}" data-engine="${esc(engine)}" data-value="${value}" aria-pressed="${current === value}"
-    title="${esc(value > 0 ? `Good: Automatic leans toward ${label} for work like this` : `Not good: Automatic leans away from ${label} for work like this`)}">${ICON.thumb}${text}</button>`;
-  return `<div class="rate-row"><span class="faint small">How was ${esc(label)}’s work?</span>${btn(1, 'Good')}${btn(-1, 'Not good')}</div>`;
+// Why a piece of work wasn't good: the same list as server/ratings.js. Optional, and one at most.
+const RATE_REASONS = { wrong: 'Wrong or made up', incomplete: 'Incomplete', instructions: 'Didn’t do what I asked', slow: 'Too slow', long: 'Too long' };
+// What each part you can rate is called ("How was Codex’s plan?"), and what a rating of it counts for.
+const RATE_PART = { result: 'work', answer: 'answer', planner: 'plan', builder: 'work', reviewer: 'review', debugger: 'diagnosis', reply: 'reply' };
+const RATE_FOR = { planner: 'planning', reviewer: 'reviews', debugger: 'finding the cause of problems' };
+
+/** After Not good: what was wrong, if you want to say. Pressing the chosen reason again takes it back. */
+function reasonChips(chosen, attrs) {
+  return `<span class="rate-why" role="group" aria-label="What was wrong? (optional)"><span class="faint small">Why?</span>${Object.entries(RATE_REASONS)
+    .map(([k, text]) => `<button type="button" class="chip rate-reason" ${attrs} data-reason="${k}" aria-pressed="${chosen === k}">${esc(text)}</button>`).join('')}</span>`;
+}
+
+/**
+ * Good / Not good for one AI's part of a task: an assistant task's result, an Ask all answer, or in an AI team its plan,
+ * work, review or diagnosis. Automatic leans a little toward the AIs you rate well for that kind of work (ratings.js).
+ */
+function rateRow(taskId, part, engine, label, current) {
+  const v = current?.value ?? 0;
+  const data = `data-id="${esc(String(taskId))}" data-part="${esc(part)}" data-engine="${esc(engine)}"`;
+  const kind = RATE_FOR[part] ?? 'work like this';
+  const btn = (value, text) => `<button type="button" class="btn small ghost rate-btn${value < 0 ? ' down' : ''}" data-action="rate" ${data} data-value="${value}" aria-pressed="${v === value}"
+    title="${esc(v === value ? 'Press again to clear your rating' : value > 0 ? `Good: Automatic leans toward ${label} for ${kind}` : `Not good: Automatic leans away from ${label} for ${kind}`)}">${ICON.thumb}${text}</button>`;
+  return `<div class="rate-row" data-rate="${esc(`${taskId}:${part}:${engine}`)}" data-label="${esc(label)}"><span class="faint small">How was ${esc(label)}’s ${RATE_PART[part] ?? 'work'}?</span>${btn(1, 'Good')}${btn(-1, 'Not good')}${v === -1 ? reasonChips(current.reason, `data-action="rate-reason" ${data}`) : ''}</div>`;
+}
+
+/** Redraws a Good / Not good row after a change, with focus back on the same button. Returns the rating now. */
+function redrawRateRow(el, ratings) {
+  const { id, part, engine } = el.dataset;
+  const now = ratings?.[`${part}:${engine}`] ?? null;
+  const row = el.closest('.rate-row');
+  if (row) {
+    const key = row.dataset.rate;
+    const same = el.dataset.reason ? `[data-reason="${el.dataset.reason}"]` : `[data-value="${el.dataset.value}"]`;
+    row.outerHTML = rateRow(id, part, engine, row.dataset.label, now);
+    const again = [...document.querySelectorAll('.rate-row')].find((x) => x.dataset.rate === key);
+    (again?.querySelector(`[data-action]${same}`) ?? again?.querySelector('.rate-btn'))?.focus();
+  }
+  S.statsAt = 0; // Statistics shows it next time
+  return now?.value ?? 0;
 }
 
 const STAGE_STATE = {
@@ -4206,15 +4320,73 @@ const ACTIONS = {
       openTask(el.dataset.id, { refresh: true });
     }
   },
-  /** Good or Not good for an AI's work; pressing the one already chosen clears it. */
+  /** Good or Not good for an AI's part of a task; pressing the one already chosen clears it. */
   async rate(el) {
-    const row = el.closest('.rate-row');
     const value = el.getAttribute('aria-pressed') === 'true' ? 0 : Number(el.dataset.value);
-    const r = await api(`/api/tasks/${el.dataset.id}/rate`, { method: 'POST', body: { engine: el.dataset.engine, value } });
-    const now = r.ratings?.[el.dataset.engine] ?? 0;
-    for (const b of row?.querySelectorAll('.rate-btn') ?? []) b.setAttribute('aria-pressed', String(Number(b.dataset.value) === now));
-    toast(now ? 'Thanks. Automatic takes your rating into account for this kind of work.' : 'Rating cleared');
+    const r = await api(`/api/tasks/${el.dataset.id}/rate`, { method: 'POST', body: { part: el.dataset.part, engine: el.dataset.engine, value } });
+    const now = redrawRateRow(el, r.ratings);
+    toast(now === 1 ? 'Thanks. Automatic takes your rating into account for this kind of work.' : now === -1 ? 'Noted. You can say why, if you like.' : 'Rating cleared');
   },
+  /** Why an AI's part wasn't good (optional); pressing the chosen reason again takes it back. */
+  async 'rate-reason'(el) {
+    const reason = el.getAttribute('aria-pressed') === 'true' ? null : el.dataset.reason;
+    const r = await api(`/api/tasks/${el.dataset.id}/rate`, { method: 'POST', body: { part: el.dataset.part, engine: el.dataset.engine, value: -1, reason } });
+    redrawRateRow(el, r.ratings);
+    toast(reason ? `Noted: ${RATE_REASONS[reason]}` : 'Reason taken back');
+  },
+  /** Good or Not good on a chat reply; pressing the one already chosen clears it. Not good then asks why (optional). */
+  async 'rate-reply'(el) {
+    const th = S.chat.thread;
+    if (!th) return;
+    const turn = Number(el.dataset.turn);
+    const value = el.getAttribute('aria-pressed') === 'true' ? 0 : Number(el.dataset.value);
+    const r = await api(`/api/assistant/threads/${th.id}/rate`, { method: 'POST', body: { turn, value } });
+    if (S.chat.thread?.id !== th.id) return;
+    S.chat.thread.ratings = r.ratings;
+    S.chat.why = value === -1 ? turn : null;
+    S.statsAt = 0;
+    renderMsgs();
+    $(`#msgs [data-action="rate-reply"][data-turn="${turn}"][data-value="${el.dataset.value}"]`)?.focus();
+    toast(value === 1 ? 'Thanks. Automatic takes your rating into account for this kind of request.' : value === -1 ? 'Noted. You can say why, if you like.' : 'Rating cleared');
+  },
+  async 'reply-reason'(el) {
+    const th = S.chat.thread;
+    if (!th) return;
+    const turn = Number(el.dataset.turn);
+    const reason = el.getAttribute('aria-pressed') === 'true' ? null : el.dataset.reason;
+    const r = await api(`/api/assistant/threads/${th.id}/rate`, { method: 'POST', body: { turn, value: -1, reason } });
+    if (S.chat.thread?.id !== th.id) return;
+    S.chat.thread.ratings = r.ratings;
+    S.statsAt = 0;
+    renderMsgs();
+    $(`#msgs [data-action="reply-reason"][data-turn="${turn}"][data-reason="${el.dataset.reason}"]`)?.focus();
+    toast(reason ? `Noted: ${RATE_REASONS[reason]}` : 'Reason taken back');
+  },
+  /** Statistics: clear every rating, after a plain-words confirmation. */
+  'ratings-clear-ask'() {
+    S.confirmClearRatings = true;
+    renderPage();
+    $('[data-action="ratings-clear"]')?.focus();
+  },
+  'ratings-clear-cancel'() {
+    S.confirmClearRatings = false;
+    renderPage();
+    $('[data-action="ratings-clear-ask"]')?.focus();
+  },
+  async 'ratings-clear'(el) {
+    el.disabled = true;
+    try {
+      const r = await api('/api/ratings', { method: 'DELETE' });
+      toast(r.cleared ? `Cleared ${plural(r.cleared, 'rating')}. Automatic chooses without them now.` : 'There were no ratings to clear');
+    } finally {
+      S.confirmClearRatings = false;
+      S.statsAt = 0;
+      if (S.chat.thread) S.chat.thread.ratings = {};
+      renderPage();
+      $('#ratings-title')?.focus(); // the buttons are gone; focus stays on the card
+    }
+  },
+  'open-conversation': (el) => openConversation(el.dataset.id),
   /** An AI team that stopped partway: a new attempt that keeps the steps it finished and starts where it stopped. */
   async 'task-resume'(el) {
     el.disabled = true;
@@ -4559,6 +4731,7 @@ async function onChange(e) {
   if (el.dataset.setting) {
     try {
       await api('/api/settings', { method: 'PUT', body: { [el.dataset.setting]: el.checked } });
+      if (el.dataset.setting === 'ratings_steer') S.statsAt = 0;
       toast('Setting saved');
       await load({ force: true });
     } catch (err) {

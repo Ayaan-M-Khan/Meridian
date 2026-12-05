@@ -13,6 +13,7 @@ import { chooseEngine, listEngines } from './engine-list.js';
 import { classify, logRoute, routeTask } from './router.js';
 import { engineHasTools, runCliEngine } from './engines.js';
 import { FAKE_CALLS } from './adapters/local.js';
+import { replyRatings, saveReplyRating } from './ratings.js';
 
 /** For engines that can't call the app's functions: what they'd otherwise look up, as read-only text. */
 export const NO_TOOLS_NOTE = `In this conversation you can't call the app's functions. A snapshot of the dashboard comes with the message: answer from it. You can't change budgets, sync tools or start tasks; if asked, say so and suggest doing it in the app or switching the assistant (Settings → Assistant) to an AI that can. Don't run commands or touch files.`;
@@ -81,6 +82,27 @@ export function renameThread(id, title) {
   return { ok: true, id: Number(id), title: name };
 }
 
+// Placeholders the app writes when a reply stops early: not something an AI wrote, so not something to rate.
+const PLACEHOLDER = /^(?:\(Stopped\.\)|\(The reply was interrupted\.\)|\(Done\.\)|…)$/;
+const isPerson = (m) => m.role === 'user' && typeof m.content === 'string';
+
+/**
+ * Each request you sent and what answered it: { turn, text, route, engine, said }. `turn` counts your messages from 0,
+ * and stays the same for a message once it has a reply (a message is only taken back when nothing answered it).
+ */
+function turnsOf(messages, fallbackEngine) {
+  const out = [];
+  for (const m of messages) {
+    if (isPerson(m)) out.push({ turn: out.length, text: m.content, route: m.route ?? null, engine: null, said: false });
+    else if (m.role === 'assistant' && out.length) {
+      const cur = out.at(-1);
+      const wrote = Array.isArray(m.content) && m.content.some((b) => b.type === 'text' && b.text.trim() && !PLACEHOLDER.test(b.text.trim()));
+      if (wrote) Object.assign(cur, { said: true, engine: m.engine ?? fallbackEngine ?? null });
+    }
+  }
+  return out;
+}
+
 /** Turns the stored API transcript into what the chat shows: user text, Claude's text and the actions it took. */
 export function threadView(id) {
   const row = threadRow(id);
@@ -91,8 +113,18 @@ export function threadView(id) {
     for (const b of m.content) if (b.type === 'tool_result') outcome.set(b.tool_use_id, !b.is_error);
   }
   const items = [];
+  let turn = -1;
+  let lastReply = null; // the last reply item of the current request, which carries its Good / Not good
+  const closeTurn = () => {
+    if (lastReply && turn >= 0) lastReply.turn = turn;
+    lastReply = null;
+  };
   for (const m of messages) {
     if (m.role === 'user') {
+      if (isPerson(m)) {
+        closeTurn();
+        turn += 1;
+      }
       const textBlocks = typeof m.content === 'string' ? [m.content] : m.content.filter((b) => b.type === 'text').map((b) => b.text);
       if (textBlocks.length) items.push({ role: 'user', text: textBlocks.join('\n'), ...(m.route ? { route: m.route } : {}) });
       continue;
@@ -103,18 +135,36 @@ export function threadView(id) {
         const last = items.at(-1);
         if (last?.role === 'assistant' && last.engine === by) last.text += `\n\n${b.text}`;
         else items.push({ role: 'assistant', text: b.text, engine: by });
+        if (!PLACEHOLDER.test(b.text.trim())) lastReply = items.at(-1);
       } else if (b.type === 'tool_use' || b.type === 'server_tool_use') {
         items.push({ role: 'action', label: labelFor(b.name, b.input), ok: b.type === 'server_tool_use' ? true : outcome.get(b.id) ?? false });
       }
     }
   }
+  // While a reply is still coming, its request can't be rated yet.
+  if (!running.has(row.id)) closeTurn();
   let route = null;
   try {
     route = row.route ? JSON.parse(row.route) : null;
   } catch {
     route = null;
   }
-  return { id: row.id, title: row.title, updated_at: row.updated_at, engine: row.engine ?? null, route, items, busy: running.has(row.id) };
+  return { id: row.id, title: row.title, updated_at: row.updated_at, engine: row.engine ?? null, route, items, ratings: replyRatings(row.id), busy: running.has(row.id) };
+}
+
+/**
+ * Your Good / Not good on the reply to one of your messages. It counts for the AI that wrote that reply, and for the
+ * kind of request it was, so Automatic leans toward the AIs whose replies you like (ratings.js).
+ */
+export function rateReply(id, { turn, value, reason = null }) {
+  const row = threadRow(id);
+  if (!Number.isInteger(turn) || turn < 0) throw new HttpError(400, 'Say which reply you’re rating.');
+  const turns = turnsOf(JSON.parse(row.messages), row.engine);
+  const t = turns[turn];
+  if (!t?.said || !t.engine) throw new HttpError(400, 'That reply can’t be rated.');
+  if (running.has(row.id) && turn === turns.length - 1) throw new HttpError(409, 'Wait for the reply to finish before rating it.');
+  const category = t.route?.category ?? classify(t.text).category;
+  return { ok: true, ratings: saveReplyRating(row.id, turn, { engine: t.engine, category, value, reason }) };
 }
 
 /** The conversation so far as plain text, for engines that take one prompt per reply. */
@@ -265,6 +315,8 @@ export async function sendMessage(id, text, emit, { engine: engineId, tried = []
       }
       for (let i = messages.length - 1; i > before; i--) if (messages[i].role === 'assistant' && !messages[i].content.length) messages.splice(i, 1);
       rec.finish(isAbort(err) ? '(Stopped.)' : '(The reply was interrupted.)');
+      // What it wrote before stopping is still its reply, shown (and rated) as that AI's.
+      for (const m of messages.slice(before)) if (m.role === 'assistant') m.engine = engine.id;
       const gotReply = messages.length > before + 1;
       if (!gotReply) messages.pop();
       save();
@@ -350,7 +402,7 @@ export async function sendMessage(id, text, emit, { engine: engineId, tried = []
         messages.push({ role: 'user', content: pending.map((b) => ({ type: 'tool_result', tool_use_id: b.id, content: 'Interrupted.', is_error: true })) });
       }
       if (messages.at(-1).role === 'user' && Array.isArray(messages.at(-1).content) && messages.at(-1).content.every((b) => b.type === 'tool_result')) {
-        messages.push({ role: 'assistant', content: [{ type: 'text', text: isAbort(err) ? '(Stopped.)' : '(The reply was interrupted.)' }] });
+        messages.push({ role: 'assistant', content: [{ type: 'text', text: isAbort(err) ? '(Stopped.)' : '(The reply was interrupted.)' }], engine: engine.id });
       }
     }
     save();

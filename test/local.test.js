@@ -1690,33 +1690,111 @@ const addWork = ({ runner, status = 'completed', category = 'writing', name = 'R
 };
 const taskById = (id) => db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
 
-test('Good and Not good on an AI’s work: who can be rated, changing your mind, clearing it', async () => {
+test('Good and Not good on each AI’s part: who can be rated, changing your mind, saying why, clearing it', async () => {
   const { rateTask, rateable, ratingsFor } = await import('../server/ratings.js');
   const a = addWork({ runner: 'claude-api' });
-  assert.deepEqual(rateable(taskById(a)), ['claude-api']);
+  assert.deepEqual(rateable(taskById(a)), [{ part: 'result', engine: 'claude-api' }]);
   assert.deepEqual(rateable(taskById(addWork({ runner: 'claude-api', status: 'failed' }))), [], 'a failed task has no work to rate');
   assert.deepEqual(rateable(taskById(addWork({ runner: 'claude-api', status: 'running' }))), []);
   assert.throws(() => rateTask(a, { engine: 'codex', value: 1 }), /can’t be rated/);
+  assert.throws(() => rateTask(a, { part: 'planner', engine: 'claude-api', value: 1 }), /can’t be rated/, 'only a part it did');
   assert.throws(() => rateTask(a, { engine: 'claude-api', value: 2 }), /Good or Not good/);
   assert.throws(() => rateTask(987654, { engine: 'claude-api', value: 1 }), /no longer exists/);
-  assert.deepEqual(rateTask(a, { engine: 'claude-api', value: -1 }).ratings, { 'claude-api': -1 });
-  assert.deepEqual(rateTask(a, { engine: 'claude-api', value: 1 }).ratings, { 'claude-api': 1 }, 'changing your mind replaces it');
+  const r = (value, reason = null) => ({ 'result:claude-api': { value, reason } });
+  assert.deepEqual(rateTask(a, { engine: 'claude-api', value: -1 }).ratings, r(-1), 'the part can be left out when the AI did only one');
+  assert.deepEqual(rateTask(a, { part: 'result', engine: 'claude-api', value: -1, reason: 'long' }).ratings, r(-1, 'long'), 'Not good can say why');
+  for (const reason of ['boring', '__proto__', 'toString', 42, { toString: () => 'long' }]) {
+    assert.throws(() => rateTask(a, { part: 'result', engine: 'claude-api', value: -1, reason }), /reasons listed/, String(reason));
+  }
+  assert.throws(() => rateTask(a, { part: 'result', engine: 'claude-api', value: 1, reason: 'long' }), /goes with Not good/);
+  assert.deepEqual(ratingsFor(a), r(-1, 'long'), 'a refused rating changes nothing');
+  assert.deepEqual(rateTask(a, { part: 'result', engine: 'claude-api', value: 1 }).ratings, r(1), 'changing your mind replaces it, reason and all');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ratings WHERE task_id = ?').get(a).n, 1, 'one rating per part');
   assert.equal(db.prepare('SELECT category FROM ratings WHERE task_id = ?').get(a).category, 'writing', 'kept with the kind of work');
-  assert.deepEqual(rateTask(a, { engine: 'claude-api', value: 0 }).ratings, {}, 'pressing it again clears it');
+  assert.deepEqual(rateTask(a, { part: 'result', engine: 'claude-api', value: 0 }).ratings, {}, 'pressing it again clears it');
   assert.deepEqual(ratingsFor(a), {});
 
-  // Ask all: each AI that answered; an AI team: its builder, once the team finished.
+  // Ask all: each AI that answered.
   const compare = addWork({ runner: 'team', detail: { mode: 'compare', stages: [
-    { key: 'answer-claude-code', engine: 'claude-code', status: 'done' }, { key: 'answer-codex', engine: 'codex', status: 'skipped' }, { key: 'merge', engine: 'claude-code', status: 'done' }] } });
-  assert.deepEqual(rateable(taskById(compare)), ['claude-code']);
-  const team = { mode: 'team', stages: [{ key: 'plan', engine: 'codex', status: 'done' }, { key: 'build', engine: 'claude-code', status: 'done' }, { key: 'test', engine: 'meridian', status: 'done' }] };
-  assert.deepEqual(rateable(taskById(addWork({ runner: 'team', category: 'code', detail: team }))), ['claude-code']);
-  assert.deepEqual(rateable(taskById(addWork({ runner: 'team', status: 'failed', detail: team }))), []);
+    { key: 'answer-claude-code', role: 'answerer', engine: 'claude-code', status: 'done' }, { key: 'answer-codex', role: 'answerer', engine: 'codex', status: 'skipped' },
+    { key: 'merge', role: 'builder', engine: 'claude-code', status: 'done' }] } });
+  assert.deepEqual(rateable(taskById(compare)), [{ part: 'answer', engine: 'claude-code' }]);
+
+  // An AI team: each AI's plan, work, review and diagnosis, but not the check (Meridian running your command) or a step
+  // kept from an earlier attempt (rated there). A builder's fixes are part of its work.
+  const team = { mode: 'team', stages: [
+    { key: 'plan', role: 'planner', engine: 'codex', status: 'done', kept: true },
+    { key: 'build', role: 'builder', engine: 'claude-code', status: 'done' },
+    { key: 'test', role: 'check', engine: 'meridian', status: 'done' },
+    { key: 'review', role: 'reviewer', engine: 'codex', status: 'done', verdict: 'changes' },
+    { key: 'debug', role: 'debugger', engine: 'gemini-cli', status: 'done' },
+    { key: 'fix', role: 'builder', engine: 'claude-code', status: 'done' },
+    { key: 'check', role: 'reviewer', engine: 'codex', status: 'failed' },
+  ] };
+  const parts = [{ part: 'builder', engine: 'claude-code' }, { part: 'reviewer', engine: 'codex' }, { part: 'debugger', engine: 'gemini-cli' }];
+  const tm = addWork({ runner: 'team', category: 'code', detail: team });
+  assert.deepEqual(rateable(taskById(tm)), parts);
+  assert.deepEqual(rateable(taskById(addWork({ runner: 'team', status: 'failed', detail: team }))), parts, 'a team that stopped can be rated on what it did');
+  assert.throws(() => rateTask(tm, { part: 'planner', engine: 'codex', value: 1 }), /can’t be rated/, 'kept from an earlier attempt');
+  assert.throws(() => rateTask(tm, { part: 'check', engine: 'meridian', value: 1 }), /can’t be rated/, 'the check isn’t an AI');
+  assert.throws(() => rateTask(tm, { part: 'reviewer', engine: 'claude-code', value: 1 }), /can’t be rated/, 'only the AI that did that part');
+  rateTask(tm, { part: 'builder', engine: 'claude-code', value: 1 });
+  rateTask(tm, { part: 'reviewer', engine: 'codex', value: -1, reason: 'incomplete' });
+  rateTask(tm, { part: 'debugger', engine: 'gemini-cli', value: 1 });
+  const kinds = Object.fromEntries(db.prepare('SELECT part, category FROM ratings WHERE task_id = ?').all(tm).map((x) => [x.part, x.category]));
+  assert.deepEqual(kinds, { builder: 'code', reviewer: 'review', debugger: 'debug' }, 'each counts for the kind of work it was');
+  assert.deepEqual(ratingsFor(tm)['reviewer:codex'], { value: -1, reason: 'incomplete' });
+  const plan = { mode: 'team', stages: [{ key: 'plan', role: 'planner', engine: 'codex', status: 'done' }, { key: 'build', role: 'builder', engine: 'codex', status: 'done' }] };
+  const quick = addWork({ runner: 'team', category: 'quick', detail: plan });
+  assert.deepEqual(rateable(taskById(quick)), [{ part: 'planner', engine: 'codex' }, { part: 'builder', engine: 'codex' }], 'one AI can do two parts, each rated on its own');
+  rateTask(quick, { part: 'planner', engine: 'codex', value: 1 });
+  assert.throws(() => rateTask(quick, { engine: 'codex', value: 1, reason: 'long' }), /goes with Not good/);
+  rateTask(quick, { part: 'builder', engine: 'codex', value: 1 });
+  assert.deepEqual(db.prepare('SELECT part, category FROM ratings WHERE task_id = ? ORDER BY part').all(quick).map((x) => [x.part, x.category]),
+    [['builder', 'general'], ['planner', 'planning']], 'a quick request’s team builder counts for general work, the way the team picks it');
 
   // Through the API, as the panel does it.
   const res = await fetch(`http://127.0.0.1:${srv.port}/api/tasks/${a}/rate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ engine: 'claude-api', value: 1 }) });
   assert.ok([401, 403].includes(res.status), `only when signed in (${res.status})`);
   assert.deepEqual(ratingsFor(a), {}, 'and nothing changed');
+});
+
+test('chat replies can be rated: the AI that wrote each, the kind of request, one rating per reply', async () => {
+  const { rateReply, deleteThread } = await import('../server/assistant.js');
+  const th = createThread();
+  const messages = [
+    { role: 'user', content: 'Write a short launch announcement', route: { engine: 'claude-code', category: 'writing' } },
+    { role: 'assistant', content: [{ type: 'text', text: 'Here is a draft.' }], engine: 'claude-code' },
+    { role: 'user', content: 'Why does the export crash with an error?' },
+    { role: 'assistant', content: [{ type: 'text', text: 'Let me look.' }, { type: 'tool_use', id: 'tu1', name: 'list_tasks', input: {} }], engine: 'codex' },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu1', content: '[]' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'It crashes on empty rows.' }], engine: 'codex' },
+    { role: 'user', content: 'And the import?' },
+    { role: 'assistant', content: [{ type: 'text', text: '(Stopped.)' }], engine: 'codex' },
+  ];
+  db.prepare('UPDATE assistant_threads SET messages = ?, engine = ? WHERE id = ?').run(JSON.stringify(messages), 'codex', th.id);
+  const view = threadView(th.id);
+  assert.deepEqual(view.items.filter((x) => x.turn != null).map((x) => [x.turn, x.engine, x.text]), [[0, 'claude-code', 'Here is a draft.'], [1, 'codex', 'It crashes on empty rows.']],
+    'the last reply to each message carries its rating; a stopped one has nothing to rate');
+  assert.deepEqual(view.ratings, {});
+  rateReply(th.id, { turn: 0, value: 1 });
+  assert.deepEqual(rateReply(th.id, { turn: 1, value: -1, reason: 'wrong' }).ratings, { 0: { value: 1, reason: null }, 1: { value: -1, reason: 'wrong' } });
+  assert.deepEqual(db.prepare('SELECT turn, part, engine, category FROM ratings WHERE thread_id = ? ORDER BY turn').all(th.id).map((x) => ({ ...x })), [
+    { turn: 0, part: 'reply', engine: 'claude-code', category: 'writing' },
+    { turn: 1, part: 'reply', engine: 'codex', category: 'debug' },
+  ], 'routed requests keep their kind; older ones are sorted from their words');
+  assert.deepEqual(rateReply(th.id, { turn: 1, value: 1 }).ratings[1], { value: 1, reason: null }, 'rating again replaces it');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ratings WHERE thread_id = ?').get(th.id).n, 2);
+  assert.throws(() => rateReply(th.id, { turn: 2, value: 1 }), /can’t be rated/, 'a stopped reply');
+  assert.throws(() => rateReply(th.id, { turn: 9, value: 1 }), /can’t be rated/);
+  for (const turn of [-1, 1.5, NaN, '0', null]) assert.throws(() => rateReply(th.id, { turn, value: 1 }), /which reply/, String(turn));
+  assert.throws(() => rateReply(th.id, { turn: 0, value: 3 }), /Good or Not good/);
+  assert.throws(() => rateReply(th.id, { turn: 0, value: -1, reason: 'meh' }), /reasons listed/);
+  assert.throws(() => rateReply(424242, { turn: 0, value: 1 }), /no longer exists/);
+  assert.deepEqual(rateReply(th.id, { turn: 0, value: 0 }).ratings, { 1: { value: 1, reason: null } }, 'pressing it again clears it');
+  assert.deepEqual(threadView(th.id).ratings, { 1: { value: 1, reason: null } });
+  deleteThread(th.id);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ratings WHERE thread_id = ?').get(th.id).n, 0, 'deleting the conversation deletes its ratings');
 });
 
 test('your ratings steer Automatic a little toward the AIs whose work you like, and Statistics shows them', async () => {
@@ -1755,6 +1833,63 @@ test('your ratings steer Automatic a little toward the AIs whose work you like, 
     const { makeBackup } = await import('../server/backup.js');
     assert.ok(makeBackup().ratings.length >= 3, 'kept in backups');
   } finally {
+    forgetRatings();
+    setClaudeClientForTests(null);
+  }
+});
+
+test('a reviewer is picked on how you rated its reviews; Statistics shows what ratings changed; steering can be turned off; Clear all', async () => {
+  const { rateTask, forgetRatings, ratingsByEngine, clearRatings } = await import('../server/ratings.js');
+  const { rankEngines, forgetReliability } = await import('../server/router.js');
+  const { buildStats } = await import('../server/stats.js');
+  const { getSettings, setRaw } = await import('../server/db.js');
+  const saved = getSettings();
+  setClaudeClientForTests(fakeApi([]));
+  try {
+    forgetReliability();
+    forgetRatings();
+    // The reviewer's choice for a coding task: strength at code and analysis, ratings of its reviews.
+    const opts = { blend: [['code', 0.7], ['analysis', 0.3]], rateBlend: [['review', 0.7], ['code', 0.3]] };
+    const api = (o) => rankEngines('Refactor the login function in python', o).ranking.find((x) => x.engine.id === 'claude-api');
+    const before = api(opts);
+    const review = { mode: 'team', stages: [{ key: 'build', role: 'builder', engine: 'codex', status: 'done' }, { key: 'review', role: 'reviewer', engine: 'claude-api', status: 'done', verdict: 'approve' }] };
+    for (let i = 0; i < 3; i++) rateTask(addWork({ runner: 'team', category: 'code', detail: review }), { part: 'reviewer', engine: 'claude-api', value: 1 });
+    const after = api(opts);
+    assert.ok(after.score > before.score, `as a reviewer: ${before.score} → ${after.score}`);
+    assert.equal(api({ blend: opts.blend }).score, before.score, 'its reviews don’t make it a better builder');
+
+    // Statistics: how far Automatic leans for each kind of work, the reasons you gave, and your latest ratings.
+    const bad = addWork({ runner: 'claude-api', category: 'research', name: 'Market scan' });
+    rateTask(bad, { part: 'result', engine: 'claude-api', value: -1, reason: 'slow' });
+    const card = buildStats().ratings;
+    assert.equal(card.steer, true);
+    const reviewing = card.by_kind.find((k) => k.kind === 'review');
+    assert.equal(reviewing.label, 'Reviewing');
+    assert.deepEqual(reviewing.engines.find((e) => e.id === 'claude-api'), { id: 'claude-api', label: 'Claude API', vendor: 'Anthropic', up: 3, down: 0, lean_pct: 6 }, '10% × 3 / (3 + 2)');
+    assert.equal(card.by_kind.find((k) => k.kind === 'research').engines[0].lean_pct, -3);
+    assert.deepEqual(card.complaints.find((c) => c.id === 'claude-api'), { id: 'claude-api', label: 'Claude API', vendor: 'Anthropic', reason: 'slow', reason_label: 'Too slow', n: 1 });
+    assert.deepEqual({ ...card.recent[0], at: null }, { at: null, part: 'result', part_label: 'result', engine: 'claude-api', engine_label: 'Claude API', vendor: 'Anthropic', kind: 'Research',
+      value: -1, reason: 'slow', reason_label: 'Too slow', task_id: bad, thread_id: null, title: 'Market scan' });
+    assert.ok(card.total >= 4 && card.all_time >= card.total);
+
+    // Off: your ratings are kept, but Automatic chooses without them.
+    setRaw('settings', { ...getSettings(), ratings_steer: false });
+    forgetRatings();
+    assert.equal(ratingsByEngine().size, 0);
+    assert.equal(api(opts).score, before.score, 'back to how it chose before');
+    assert.equal(buildStats().ratings.steer, false);
+    assert.ok(db.prepare('SELECT COUNT(*) AS n FROM ratings').get().n >= 4, 'and nothing was deleted');
+    setRaw('settings', { ...getSettings(), ratings_steer: true });
+    forgetRatings();
+    assert.equal(api(opts).score, after.score);
+
+    // Clear all ratings: gone, and Automatic chooses without them at once.
+    assert.ok(clearRatings() >= 4);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ratings').get().n, 0);
+    assert.equal(api(opts).score, before.score);
+    assert.deepEqual(buildStats().ratings.by_kind, []);
+  } finally {
+    setRaw('settings', saved);
     forgetRatings();
     setClaudeClientForTests(null);
   }

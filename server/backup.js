@@ -11,6 +11,7 @@ import { adapters } from './adapters/index.js';
 import { encrypt } from './crypto.js';
 import { HttpError, nowIso } from './util.js';
 import { cleanSchedule, nextRun } from './automations.js';
+import { PARTS, REASONS, forgetRatings, rateable } from './ratings.js';
 
 export const BACKUP_FORMAT = 'ai-command-center-backup';
 const KEPT_USAGE_SOURCES = ['manual', 'webhook', 'app'];
@@ -57,6 +58,46 @@ function insertRows(table, rows, skip = []) {
   }
 }
 
+const ENGINE_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+/**
+ * A backup's ratings, each checked: Good or Not good, by a known AI id, for a part of a task or a reply in a
+ * conversation that came back too, with a reason only from the list and only on Not good. A 1.15 backup's ratings have
+ * no part: a team's was its builder's, Ask all's an answer's, any other task's its result.
+ */
+function restoreRatings(rows, now) {
+  const tasks = new Map(db.prepare('SELECT id, runner, status, detail FROM tasks').all().map((t) => [t.id, t]));
+  const threads = new Set(db.prepare('SELECT id FROM assistant_threads').all().map((t) => t.id));
+  const add = db.prepare('INSERT OR IGNORE INTO ratings(task_id, thread_id, turn, part, engine, category, value, reason, at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  for (const r of rows) {
+    if (!r || typeof r !== 'object' || ![1, -1].includes(r.value) || typeof r.engine !== 'string' || !ENGINE_ID.test(r.engine)) continue;
+    const reason = r.value === -1 && typeof r.reason === 'string' && Object.hasOwn(REASONS, r.reason) ? r.reason : null;
+    const category = typeof r.category === 'string' && /^[a-z]{1,20}$/.test(r.category) ? r.category : 'general';
+    // A date from the future would keep a rating counting forever.
+    const at = typeof r.at === 'string' && Number.isFinite(Date.parse(r.at)) ? new Date(Math.min(Date.parse(r.at), Date.parse(now))).toISOString() : now;
+    if (r.part === 'reply') {
+      if (threads.has(r.thread_id) && Number.isInteger(r.turn) && r.turn >= 0 && r.turn < 100_000) add.run(null, r.thread_id, r.turn, 'reply', r.engine, category, r.value, reason, at);
+      continue;
+    }
+    const t = tasks.get(r.task_id);
+    if (!t) continue;
+    let part = r.part;
+    if (part != null) {
+      // As the app would take it: a part this task has, by the AI that did it.
+      if (!rateable(t).some((x) => x.part === part && x.engine === r.engine)) continue;
+    } else {
+      let mode = null;
+      try {
+        mode = JSON.parse(t.detail ?? 'null')?.mode ?? null;
+      } catch {
+        mode = null;
+      }
+      part = t.runner === 'team' ? (mode === 'compare' ? 'answer' : 'builder') : 'result';
+    }
+    if (typeof part === 'string' && Object.hasOwn(PARTS, part)) add.run(t.id, null, null, part, r.engine, category, r.value, reason, at);
+  }
+}
+
 /**
  * Replaces your tools, tasks, conversations, alerts and settings with a backup's. Your account and the Claude API key
  * stay as they are. Tools that need a key come back without one and say so, except the connections in `keep`
@@ -72,6 +113,7 @@ export function restoreBackup(b, { keep = [] } = {}) {
   tx(() => {
     db.prepare('DELETE FROM integrations').run(); // usage, tasks, progress and events go with them
     db.prepare('DELETE FROM assistant_threads').run();
+    db.prepare('DELETE FROM ratings').run(); // gone with their tasks and conversations already; this makes sure
     db.prepare('DELETE FROM notifications').run();
     const now = nowIso();
     const ins = db.prepare('INSERT INTO integrations(id, adapter, name, budget_usd, enabled, status, last_error, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?)');
@@ -104,8 +146,8 @@ export function restoreBackup(b, { keep = [] } = {}) {
     insertRows('task_progress', arr(b.task_progress, 'progress').filter((p) => taskIds.has(p.task_id)));
     // Never what Put back writes: a restored task's changes can be read, not put back.
     insertRows('task_changes', arr(b.task_changes, 'changes').filter((c) => c && taskIds.has(c.task_id)), ['after_hash', 'before_text']);
-    insertRows('ratings', arr(b.ratings, 'ratings').filter((r) => r && taskIds.has(r.task_id) && [1, -1].includes(r.value)));
     insertRows('assistant_threads', arr(b.assistant_threads, 'conversations'));
+    restoreRatings(arr(b.ratings, 'ratings'), now);
     insertRows('notifications', arr(b.notifications, 'alerts'));
     db.prepare('DELETE FROM automations').run();
     for (const a of arr(b.automations, 'automations')) {
@@ -129,6 +171,7 @@ export function restoreBackup(b, { keep = [] } = {}) {
     setRaw('summary_cache', undefined);
     setRaw('summary_ai_attempt', undefined);
   });
+  forgetRatings(); // routing uses the restored ratings (and settings) from now on
   addEvent(null, 'connection', `Restored a backup from ${String(b.exported_at ?? 'an unknown date').slice(0, 10)}: ${counts.tools} tools, ${counts.tasks} tasks, ${counts.conversations} conversations`);
   return counts;
 }

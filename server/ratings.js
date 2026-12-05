@@ -1,15 +1,39 @@
 /**
- * Your ratings of the AIs' work: Good or Not good on a task's result, and on each AI's answer in Ask all. On
- * Automatic, an AI you've rated well for a kind of work is picked a little more for it, and one you've rated poorly
- * a little less: up to 10% either way, enough to settle a close call between AIs that are about as strong. On their
- * own, ratings never outweigh a step of strength (5 against 4 is 25%; 1.1 / 0.9 is 22%), a plan limit or a run that
- * just failed. Ratings from the last 90 days count.
+ * Your ratings of the AIs' work: Good or Not good on a task's result, on each part an AI did in an AI team (the plan,
+ * the work, the review, the diagnosis), on each answer in Ask all, and on the chat's replies. With Not good you can say
+ * why. On Automatic, an AI you've rated well for a kind of work is picked a little more for it, and one you've rated
+ * poorly a little less: up to 10% either way, enough to settle a close call between AIs that are about as strong. On
+ * their own, ratings never outweigh a step of strength (5 against 4 is 25%; 1.1 / 0.9 is 22%), a plan limit or a run
+ * that just failed. Ratings from the last 90 days count, unless you turn that off in Settings → Smart routing.
+ *
+ * Only you set ratings, from the app's own buttons: no AI tool or assistant function can.
  */
-import { db, tx } from './db.js';
+import { db, getSettings, tx } from './db.js';
 import { HttpError, nowIso } from './util.js';
 
 export const RATING_WEIGHT = 0.1;
-const WINDOW_DAYS = 90;
+export const WINDOW_DAYS = 90;
+
+/** What can be rated: the part of the work, and the kind of work a rating of it counts for. */
+export const PARTS = {
+  result: { label: 'result' },
+  answer: { label: 'answer' },
+  planner: { label: 'plan', kind: 'planning' },
+  builder: { label: 'work' },
+  reviewer: { label: 'review', kind: 'review' },
+  debugger: { label: 'diagnosis', kind: 'debug' },
+  reply: { label: 'reply' },
+};
+const ROLE_PARTS = ['planner', 'builder', 'reviewer', 'debugger'];
+
+/** Why something was Not good. Optional, and one at most. */
+export const REASONS = {
+  wrong: 'Wrong or made up',
+  incomplete: 'Incomplete',
+  instructions: 'Didn’t do what I asked',
+  slow: 'Too slow',
+  long: 'Too long',
+};
 
 const parse = (s) => {
   try {
@@ -20,56 +44,122 @@ const parse = (s) => {
 };
 
 /**
- * The AIs whose work on a task you can rate: the AI that ran an assistant task, the builder of an AI team, and each
- * AI that answered in Ask all. Only for finished work Meridian ran.
+ * The parts of a task you can rate, and the AI that did each: [{ part, engine }]. An assistant task's result; each
+ * answer in Ask all; in an AI team, each AI's plan, work, review and diagnosis. Only finished work Meridian ran, and only
+ * steps that finished in this task (not ones kept from an earlier attempt, which are rated there).
  */
 export function rateable(t) {
   if (!t?.runner || !['completed', 'failed'].includes(t.status)) return [];
-  if (t.runner !== 'team') return t.status === 'completed' ? [t.runner] : [];
+  if (t.runner !== 'team') return t.status === 'completed' ? [{ part: 'result', engine: t.runner }] : [];
   const d = parse(t.detail);
-  if (!d?.stages) return [];
-  if (d.mode === 'compare') return d.stages.filter((s) => s.key.startsWith('answer-') && s.status === 'done').map((s) => s.engine);
-  const build = d.stages.find((s) => s.key === 'build' && s.status === 'done');
-  return t.status === 'completed' && build ? [build.engine] : [];
+  if (!Array.isArray(d?.stages)) return [];
+  if (d.mode === 'compare') {
+    return d.stages.filter((s) => String(s.key).startsWith('answer-') && s.status === 'done' && s.engine).map((s) => ({ part: 'answer', engine: s.engine }));
+  }
+  const out = [];
+  for (const s of d.stages) {
+    if (s.status !== 'done' || s.kept || !ROLE_PARTS.includes(s.role) || !s.engine) continue;
+    if (!out.some((x) => x.part === s.role && x.engine === s.engine)) out.push({ part: s.role, engine: s.engine });
+  }
+  return out;
 }
 
-/** Rates an AI's work on a task: 1 (Good), -1 (Not good) or 0 (clears your rating). */
-export function rateTask(taskId, { engine, value }) {
+/**
+ * The kind of work a rating counts for: a plan is planning, a diagnosis debugging, a review reviewing; otherwise the
+ * request's. An AI team picks its builder for a quick request as general work (team.js), so that's what it counts for.
+ */
+const kindFor = (part, category) => PARTS[part]?.kind ?? (ROLE_PARTS.includes(part) && category === 'quick' ? 'general' : category || 'general');
+
+function checkValue(value, reason) {
+  if (![1, -1, 0].includes(value)) throw new HttpError(400, 'Rate it Good or Not good.');
+  if (reason != null && reason !== '') {
+    if (typeof reason !== 'string' || !Object.hasOwn(REASONS, reason)) throw new HttpError(400, 'Pick one of the reasons listed.');
+    if (value !== -1) throw new HttpError(400, 'A reason goes with Not good.');
+  }
+  return value === -1 && reason ? reason : null;
+}
+
+/**
+ * Rates an AI's part of a task: 1 (Good), -1 (Not good) or 0 (clears it), with an optional reason for Not good. `part`
+ * may be left out when the AI did only one rateable part (the 1.15 way to call it).
+ */
+export function rateTask(taskId, { part, engine, value, reason = null }) {
   const t = db.prepare('SELECT id, runner, status, detail, category FROM tasks WHERE id = ?').get(Number(taskId));
   if (!t) throw new HttpError(404, 'That task no longer exists.');
-  if (![1, -1, 0].includes(value)) throw new HttpError(400, 'Rate it Good or Not good.');
+  const why = checkValue(value, reason);
   const can = rateable(t);
-  if (!can.includes(engine)) throw new HttpError(400, 'That AI’s work on this task can’t be rated.');
+  const p = part ?? can.find((x) => x.engine === engine)?.part;
+  if (typeof engine !== 'string' || !can.some((x) => x.part === p && x.engine === engine)) throw new HttpError(400, 'That AI’s work on this task can’t be rated.');
   tx(() => {
-    if (value === 0) db.prepare('DELETE FROM ratings WHERE task_id = ? AND engine = ?').run(t.id, engine);
-    else {
-      db.prepare(`INSERT INTO ratings(task_id, engine, category, value, at) VALUES(?, ?, ?, ?, ?)
-        ON CONFLICT(task_id, engine) DO UPDATE SET value = excluded.value, at = excluded.at`).run(t.id, engine, t.category ?? 'general', value, nowIso());
+    db.prepare('DELETE FROM ratings WHERE task_id = ? AND part = ? AND engine = ?').run(t.id, p, engine);
+    if (value) {
+      db.prepare('INSERT INTO ratings(task_id, part, engine, category, value, reason, at) VALUES(?, ?, ?, ?, ?, ?, ?)')
+        .run(t.id, p, engine, kindFor(p, t.category), value, why, nowIso());
     }
   });
-  preferenceCache = null;
+  forgetRatings();
   return { ok: true, ratings: ratingsFor(t.id) };
 }
 
-/** Your ratings on one task, by AI: { 'claude-code': 1 }. */
+/** Your ratings on one task: { 'builder:claude-code': { value: 1, reason: null } }. */
 export function ratingsFor(taskId) {
-  return Object.fromEntries(db.prepare('SELECT engine, value FROM ratings WHERE task_id = ?').all(Number(taskId)).map((r) => [r.engine, r.value]));
+  return Object.fromEntries(db.prepare('SELECT part, engine, value, reason FROM ratings WHERE task_id = ?').all(Number(taskId))
+    .map((r) => [`${r.part}:${r.engine}`, { value: r.value, reason: r.reason }]));
+}
+
+/**
+ * Rates a chat reply (assistant.js finds which AI wrote it and what kind of request it answered). One rating per
+ * reply: rating again replaces it, and 0 clears it.
+ */
+export function saveReplyRating(threadId, turn, { engine, category, value, reason = null }) {
+  const why = checkValue(value, reason);
+  tx(() => {
+    db.prepare('DELETE FROM ratings WHERE thread_id = ? AND turn = ?').run(threadId, turn);
+    if (value) {
+      db.prepare("INSERT INTO ratings(thread_id, turn, part, engine, category, value, reason, at) VALUES(?, ?, 'reply', ?, ?, ?, ?, ?)")
+        .run(threadId, turn, engine, kindFor('reply', category), value, why, nowIso());
+    }
+  });
+  forgetRatings();
+  return replyRatings(threadId);
+}
+
+/** Your ratings on a conversation's replies, by the request they answered: { 0: { value: 1, reason: null } }. */
+export function replyRatings(threadId) {
+  return Object.fromEntries(db.prepare('SELECT turn, value, reason FROM ratings WHERE thread_id = ? AND turn IS NOT NULL').all(Number(threadId))
+    .map((r) => [r.turn, { value: r.value, reason: r.reason }]));
+}
+
+/** Clears every rating. Automatic goes back to choosing on strength, limits and reliability alone. */
+export function clearRatings() {
+  const n = Number(db.prepare('DELETE FROM ratings').run().changes);
+  forgetRatings();
+  return n;
 }
 
 let preferenceCache = null;
 
-/** Net ratings by AI and kind of work over the last 90 days: Map<engine, Map<category, { up, down }>>. */
+/**
+ * Net ratings by AI and kind of work over the last 90 days: Map<engine, Map<category, { up, down }>>. Empty when you've
+ * turned off "Let my ratings steer Automatic"; your ratings are kept either way.
+ */
 export function ratingsByEngine() {
   if (preferenceCache && Date.now() - preferenceCache.at < 30_000) return preferenceCache.value;
-  const since = new Date(Date.now() - WINDOW_DAYS * 86_400_000).toISOString();
   const out = new Map();
-  for (const r of db.prepare('SELECT engine, category, SUM(value > 0) AS up, SUM(value < 0) AS down FROM ratings WHERE at >= ? GROUP BY engine, category').all(since)) {
-    if (!out.has(r.engine)) out.set(r.engine, new Map());
-    out.get(r.engine).set(r.category, { up: r.up, down: r.down });
+  if (getSettings().ratings_steer !== false) {
+    for (const r of db.prepare('SELECT engine, category, SUM(value > 0) AS up, SUM(value < 0) AS down FROM ratings WHERE at >= ? GROUP BY engine, category').all(windowStart())) {
+      if (!out.has(r.engine)) out.set(r.engine, new Map());
+      out.get(r.engine).set(r.category, { up: r.up, down: r.down });
+    }
   }
   preferenceCache = { at: Date.now(), value: out };
   return out;
 }
+
+export const windowStart = () => new Date(Date.now() - WINDOW_DAYS * 86_400_000).toISOString();
+
+/** How far ratings lean an AI for one kind of work, from -1 to 1. One rating doesn't count for much; many count more. */
+export const leanOf = (up, down) => (up - down) / (up + down + 2);
 
 /**
  * How your ratings nudge an AI for a mix of kinds of work: a factor around 1, and a note when they changed something.
@@ -85,7 +175,7 @@ export function preference(engineId, mix, byEngine = ratingsByEngine()) {
   for (const [cat, w] of mix) {
     const r = per.get(cat);
     if (!r) continue;
-    lean += w * ((r.up - r.down) / (r.up + r.down + 2));
+    lean += w * leanOf(r.up, r.down);
     weight += w;
     up += r.up;
     down += r.down;
@@ -97,6 +187,6 @@ export function preference(engineId, mix, byEngine = ratingsByEngine()) {
   return { factor, note };
 }
 
-export const forgetRatings = () => {
+export function forgetRatings() {
   preferenceCache = null;
-};
+}

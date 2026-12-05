@@ -77,8 +77,8 @@ test('search, ratings and the check’s question answer only the signed-in perso
   assert.equal((await me('POST', `/api/tasks/${task}/rate`, { engine: 'codex', value: 1 })).status, 400, 'only the AI that did the work');
   assert.equal((await me('POST', `/api/tasks/${task}/rate`, { engine: 'claude-code', value: '1' })).status, 200, 'a number sent as text still counts');
   const view = await me('GET', `/api/tasks/${task}`);
-  assert.deepEqual(view.body.rateable, ['claude-code']);
-  assert.deepEqual(view.body.ratings, { 'claude-code': 1 });
+  assert.deepEqual(view.body.rateable, [{ part: 'result', engine: 'claude-code' }]);
+  assert.deepEqual(view.body.ratings, { 'result:claude-code': { value: 1, reason: null } });
   assert.equal((await browser({ header: false })('POST', `/api/tasks/${task}/rate`, { engine: 'claude-code', value: -1 })).status, 403, 'another site can’t send it');
 
   // The check: the command remembered for a folder fills in the form; answering when nothing waits is refused.

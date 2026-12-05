@@ -396,6 +396,22 @@ if (handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
       if (/^https?:\/\//.test(url)) shell.openExternal(url);
     });
 
+    // If the page's scripts didn't load (Windows pauses the network around sleep, and a load caught in that fails), the
+    // window would show "Loading Meridian…" for good. When the app hasn't started a few seconds after a load, load it
+    // again, a few times at most.
+    let reloads = 0;
+    win.webContents.on('did-finish-load', () => {
+      setTimeout(async () => {
+        if (!win || win.isDestroyed()) return;
+        const stuck = await win.webContents.executeJavaScript("typeof window.accQuickAsk !== 'function' && Boolean(document.querySelector('#root > .boot'))").catch(() => false);
+        if (!stuck) reloads = 0;
+        else if (reloads < 3) {
+          reloads += 1;
+          win.webContents.reload();
+        }
+      }, 8000);
+    });
+
     // On first run the window receives the one-time setup code, so nothing needs copying from a console.
     await win.loadURL(server.setupCode ? `${origin}/?setup=${encodeURIComponent(server.setupCode)}` : origin);
   }

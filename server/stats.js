@@ -2,9 +2,10 @@
  * The Statistics page. Everything comes from data the app already holds: usage your tools reported, the tasks and AI
  * team stages your AIs ran here, and smart-routing decisions. Nothing is estimated; a figure no tool reports is null.
  */
-import { db } from './db.js';
+import { db, getSettings } from './db.js';
 import { adapters } from './adapters/index.js';
 import { CATEGORIES } from './router.js';
+import { PARTS, RATING_WEIGHT, REASONS, WINDOW_DAYS, leanOf, windowStart } from './ratings.js';
 import { lastNDays, startOfUtcMonth, utcDay } from './util.js';
 
 const median = (xs) => {
@@ -16,6 +17,50 @@ const median = (xs) => {
 const nz = (v) => v ?? 0;
 const ENGINE_LABEL = (id) => adapters[id]?.engine?.label ?? (id === 'claude-api' ? 'Claude API' : id);
 const ENGINE_VENDOR = (id) => adapters[id]?.vendor ?? (id === 'claude-api' ? 'Anthropic' : null);
+// Kinds of work your ratings count for: smart routing's, plus reviewing (how you rated an AI team's reviews).
+const KIND_LABEL = { ...CATEGORIES, review: 'Reviewing' };
+
+/**
+ * What your ratings taught Automatic: for each kind of work, how far it leans toward or away from each AI you rated
+ * (up to 10%), the reason you gave most often for each AI's Not good, and your latest ratings.
+ */
+export function ratingsCard() {
+  const since = windowStart();
+  const rows = db.prepare('SELECT engine, category, SUM(value > 0) AS up, SUM(value < 0) AS down FROM ratings WHERE at >= ? GROUP BY engine, category').all(since);
+  const kinds = new Map();
+  for (const r of rows) {
+    const kind = r.category ?? 'general';
+    if (!kinds.has(kind)) kinds.set(kind, []);
+    kinds.get(kind).push({ id: r.engine, label: ENGINE_LABEL(r.engine), vendor: ENGINE_VENDOR(r.engine), up: r.up, down: r.down, lean_pct: Math.round(100 * RATING_WEIGHT * leanOf(r.up, r.down)) });
+  }
+  const byKind = [...kinds].map(([kind, engines]) => ({
+    kind,
+    label: KIND_LABEL[kind] ?? kind,
+    rated: engines.reduce((a, e) => a + e.up + e.down, 0),
+    engines: engines.sort((a, b) => b.lean_pct - a.lean_pct || b.up + b.down - (a.up + a.down)),
+  })).sort((a, b) => b.rated - a.rated);
+  const complaints = [];
+  for (const r of db.prepare('SELECT engine, reason, COUNT(*) AS n FROM ratings WHERE at >= ? AND value < 0 AND reason IS NOT NULL GROUP BY engine, reason ORDER BY n DESC, MAX(at) DESC').all(since)) {
+    if (!complaints.some((c) => c.id === r.engine)) complaints.push({ id: r.engine, label: ENGINE_LABEL(r.engine), vendor: ENGINE_VENDOR(r.engine), reason: r.reason, reason_label: REASONS[r.reason] ?? r.reason, n: r.n });
+  }
+  const recent = db.prepare(`SELECT r.at, r.part, r.engine, r.category, r.value, r.reason, r.task_id, r.thread_id, t.name AS task_name, a.title AS thread_title
+    FROM ratings r LEFT JOIN tasks t ON t.id = r.task_id LEFT JOIN assistant_threads a ON a.id = r.thread_id ORDER BY r.at DESC, r.id DESC LIMIT 8`).all()
+    .map((r) => ({
+      at: r.at, part: r.part, part_label: PARTS[r.part]?.label ?? r.part, engine: r.engine, engine_label: ENGINE_LABEL(r.engine), vendor: ENGINE_VENDOR(r.engine),
+      kind: KIND_LABEL[r.category] ?? r.category, value: r.value, reason: r.reason, reason_label: r.reason ? REASONS[r.reason] ?? r.reason : null,
+      task_id: r.task_id, thread_id: r.thread_id, title: r.task_name ?? r.thread_title ?? null,
+    }));
+  return {
+    steer: getSettings().ratings_steer !== false,
+    window_days: WINDOW_DAYS,
+    max_pct: Math.round(100 * RATING_WEIGHT),
+    total: rows.reduce((a, r) => a + r.up + r.down, 0),
+    all_time: db.prepare('SELECT COUNT(*) AS n FROM ratings').get().n,
+    by_kind: byKind,
+    complaints,
+    recent,
+  };
+}
 
 export function buildStats(now = new Date()) {
   const monthStart = utcDay(startOfUtcMonth(now));
@@ -154,5 +199,6 @@ export function buildStats(now = new Date()) {
     performance,
     asks: { by_category: byCategory, by_engine: byEngine, total: log.length },
     recent_routes: log.slice(0, 10).map((r) => ({ at: r.at, kind: r.kind, category: CATEGORIES[r.category] ?? r.category, engine: r.engine, engine_label: ENGINE_LABEL(r.engine), why: r.why, preview: r.preview })),
+    ratings: ratingsCard(),
   };
 }

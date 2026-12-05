@@ -49,6 +49,37 @@ export function demoStats(now = new Date()) {
       { at: ago(130), kind: 'chat', category: 'Quick question', engine: 'copilot-cli', engine_label: 'GitHub Copilot', why: 'Quick question: GitHub Copilot is one of the strongest for quick answers.', preview: 'What does HTTP 429 mean?' },
       { at: ago(300), kind: 'task', category: 'Planning', engine: 'claude-code', engine_label: 'Claude Code', why: 'Planning: Claude Code is good at planning. Skipped Codex: 91% of its plan limit used.', preview: 'Draft the Q3 roadmap' },
     ],
+    // Sample ratings, matching the "You rated" column above: lean = 10% × (good − not good) / (good + not good + 2).
+    ratings: (() => {
+      const CC = { id: 'claude-code', label: 'Claude Code', vendor: 'Anthropic' };
+      const CX = { id: 'codex', label: 'Codex', vendor: 'OpenAI' };
+      const GH = { id: 'copilot-cli', label: 'GitHub Copilot', vendor: 'GitHub' };
+      const rated = (e, up, down) => ({ ...e, up, down, lean_pct: Math.round((10 * (up - down)) / (up + down + 2)) });
+      const WHY = { long: 'Too long', instructions: 'Didn’t do what I asked' };
+      const r = (min, e, part, part_label, kind, value, reason, extra) => ({ at: ago(min), part, part_label, engine: e.id, engine_label: e.label, vendor: e.vendor, kind, value,
+        reason, reason_label: reason ? WHY[reason] : null, task_id: null, thread_id: null, title: null, ...extra });
+      return {
+        steer: true, window_days: 90, max_pct: 10, total: 13, all_time: 13,
+        by_kind: [
+          { kind: 'code', label: 'Coding', rated: 5, engines: [rated(CC, 4, 0), rated(CX, 0, 1)] },
+          { kind: 'review', label: 'Reviewing', rated: 3, engines: [rated(CX, 3, 0)] },
+          { kind: 'writing', label: 'Writing', rated: 3, engines: [rated(CC, 2, 1)] },
+          { kind: 'quick', label: 'Quick question', rated: 2, engines: [rated(GH, 2, 0)] },
+        ],
+        complaints: [
+          { id: 'claude-code', label: 'Claude Code', vendor: 'Anthropic', reason: 'long', reason_label: 'Too long', n: 1 },
+          { id: 'codex', label: 'Codex', vendor: 'OpenAI', reason: 'instructions', reason_label: 'Didn’t do what I asked', n: 1 },
+        ],
+        recent: [
+          r(80, CC, 'builder', 'work', 'Coding', 1, null, { task_id: 13, title: 'Add a dark mode toggle to the website' }),
+          r(80, CX, 'reviewer', 'review', 'Reviewing', 1, null, { task_id: 13, title: 'Add a dark mode toggle to the website' }),
+          r(150, CC, 'reply', 'reply', 'Writing', -1, 'long', { title: 'Release notes for the billing launch' }),
+          r(300, GH, 'reply', 'reply', 'Quick question', 1, null, { title: 'What does HTTP 429 mean?' }),
+          r(60 * 26, CX, 'reply', 'reply', 'Coding', -1, 'instructions', { title: 'Add pagination to the invoices API' }),
+          r(60 * 30, CC, 'reply', 'reply', 'Writing', 1, null, { title: 'Release notes for the billing launch' }),
+        ],
+      };
+    })(),
   };
 }
 

@@ -166,17 +166,6 @@ CREATE TABLE IF NOT EXISTS task_changes (
   PRIMARY KEY (task_id, path)
 );
 
--- Your ratings of an AI's work on a task (ratings.js): 1 Good, -1 Not good, with the kind of work it was. Automatic
--- leans a little toward the AIs you rate well for each kind of work.
-CREATE TABLE IF NOT EXISTS ratings (
-  task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-  engine TEXT NOT NULL,
-  category TEXT,
-  value INTEGER NOT NULL,
-  at TEXT NOT NULL,
-  PRIMARY KEY (task_id, engine)
-);
-
 CREATE INDEX IF NOT EXISTS idx_usage_day ON usage_daily(day);
 CREATE INDEX IF NOT EXISTS idx_tasks_updated ON tasks(updated_at);
 CREATE INDEX IF NOT EXISTS idx_progress_task ON task_progress(task_id, at);
@@ -210,6 +199,52 @@ db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google ON users(google_sub)
 db.prepare('UPDATE sessions SET persistent = 1 WHERE persistent IS NULL').run();
 db.prepare("UPDATE integrations SET name = 'Assistant (built in)' WHERE adapter = 'claude-assistant' AND name = 'Claude assistant'").run();
 
+// Your ratings of the AIs' work (ratings.js): 1 Good, -1 Not good, with the kind of work it was, so Automatic can lean
+// a little toward the AIs you rate well for each kind. `part` is what was rated: an assistant task's result ('result'),
+// an answer in Ask all ('answer'), a role in an AI team ('planner', 'builder', 'reviewer', 'debugger'), or a reply in
+// the chat ('reply': thread_id, and `turn`, which of your messages it answered, 0 for the first). A Not good can say
+// what was wrong (`reason`). One rating per thing rated (the unique indexes below): a rating replaces the one before.
+const RATINGS_TABLE = `CREATE TABLE IF NOT EXISTS ratings (
+  id INTEGER PRIMARY KEY,
+  task_id INTEGER REFERENCES tasks(id) ON DELETE CASCADE,
+  thread_id INTEGER REFERENCES assistant_threads(id) ON DELETE CASCADE,
+  turn INTEGER,
+  part TEXT NOT NULL,
+  engine TEXT NOT NULL,
+  category TEXT,
+  value INTEGER NOT NULL,
+  reason TEXT,
+  at TEXT NOT NULL
+)`;
+const hasTable = (name) => Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
+if (hasTable('ratings') && !db.prepare('PRAGMA table_info(ratings)').all().some((c) => c.name === 'part')) {
+  // 1.15 kept one rating per task and AI. Its ratings carry over: a team's was its builder's, Ask all's an answer's.
+  db.exec('BEGIN');
+  try {
+    db.exec('ALTER TABLE ratings RENAME TO ratings_115');
+    db.exec(RATINGS_TABLE);
+    const add = db.prepare('INSERT INTO ratings(task_id, part, engine, category, value, at) VALUES(?, ?, ?, ?, ?, ?)');
+    for (const r of db.prepare('SELECT r.task_id, r.engine, r.category, r.value, r.at, t.runner, t.detail FROM ratings_115 r JOIN tasks t ON t.id = r.task_id ORDER BY r.at, r.task_id, r.engine').all()) {
+      let mode = null;
+      try {
+        mode = JSON.parse(r.detail ?? 'null')?.mode ?? null;
+      } catch {
+        mode = null;
+      }
+      add.run(r.task_id, r.runner === 'team' ? (mode === 'compare' ? 'answer' : 'builder') : 'result', r.engine, r.category, r.value, r.at);
+    }
+    db.exec('DROP TABLE ratings_115');
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+db.exec(RATINGS_TABLE);
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_ratings_task_part ON ratings(task_id, part, engine) WHERE task_id IS NOT NULL');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_ratings_reply ON ratings(thread_id, turn) WHERE thread_id IS NOT NULL');
+db.exec('CREATE INDEX IF NOT EXISTS idx_ratings_at ON ratings(at)');
+
 export function tx(fn) {
   db.exec('BEGIN');
   try {
@@ -238,6 +273,8 @@ export const DEFAULT_SETTINGS = {
   engine_models: {},
   // Smart routing: your preferred AI per kind of task ('planning': 'codex'). Missing or 'auto': routing decides.
   route_prefs: {},
+  // Whether your Good / Not good ratings lean Automatic toward the AIs whose work you like (ratings.js). Off keeps them.
+  ratings_steer: true,
   // Desktop app only: keep running in the tray when the window closes, start at sign-in, show Windows notifications,
   // and the keys that bring it forward from any program ('off', or one of SHORTCUTS in routes.js).
   desktop: { keep_running: false, open_at_login: false, notifications: true, check_updates: true, shortcut: 'off' },
