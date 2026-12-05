@@ -18,7 +18,7 @@ import { openConsole, forgetResolved } from './local/cli.js';
 import { createThread, deleteThread, listThreads, rateReply, renameThread, sendMessage, stopThread, threadView } from './assistant.js';
 import { ROLES, answerCheck, cleanFolder, lineupView, startTeamTask, teamRunningCount } from './team.js';
 import { checkFor } from './checks.js';
-import { clearRatings, forgetRatings, rateTask, rateable, ratingsFor, removeRating } from './ratings.js';
+import { clearRatings, forgetRatings, rateTask, rateable, ratingsFor, removeRating, undoRemove } from './ratings.js';
 import { searchEverything } from './search.js';
 import { makeBackup, restoreBackup } from './backup.js';
 import { backUpNow, cloudSyncBrief, cloudSyncView, deleteCloudBackups, disableCloudSync, enableCloudSync, keepThroughRestore, listCloudBackups, restoreFromCloud } from './cloud-sync.js';
@@ -26,7 +26,7 @@ import { cancelRunnerLink, pollRunnerLink, startRunnerLink } from './cloud-link.
 import { cloudStatsView, sendStats, setCloudStats } from './cloud-stats.js';
 import { listProjects, resumeSession } from './projects.js';
 import { CATEGORIES, classify, routeTask } from './router.js';
-import { buildStats, listRatings } from './stats.js';
+import { buildStats, listRatings, ratingById } from './stats.js';
 import { createAutomation, deleteAutomation, listAutomations, resumeAutomations, runAutomation, updateAutomation } from './automations.js';
 import { checkForUpdate, installUpdate, updateView } from './updates.js';
 import { APP_VERSION } from './version.js';
@@ -262,6 +262,7 @@ export function apiRoutes(app) {
     }
     if ('assistant_web_search' in body) s.assistant_web_search = Boolean(body.assistant_web_search);
     if ('ratings_steer' in body) s.ratings_steer = Boolean(body.ratings_steer);
+    if ('ratings_ask' in body) s.ratings_ask = Boolean(body.ratings_ask);
     if ('assistant_engine' in body) {
       if (!ENGINE_CHOICES.includes(body.assistant_engine)) throw new HttpError(400, 'Choose one of the listed assistants.');
       s.assistant_engine = body.assistant_engine;
@@ -477,12 +478,20 @@ export function apiRoutes(app) {
   app.get('/api/ratings', (req, res) => {
     const engine = req.query.engine ?? null;
     if (engine != null && (typeof engine !== 'string' || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(engine))) throw new HttpError(400, 'That isn’t one of your AIs.');
-    res.json(listRatings({ engine, offset: req.query.offset, limit: req.query.limit }));
+    const value = req.query.value ?? null;
+    if (value != null && value !== 'good' && value !== 'poor') throw new HttpError(400, 'Show Good or Not good ratings.');
+    res.json(listRatings({ engine, value, offset: req.query.offset, limit: req.query.limit }));
   });
   app.delete('/api/ratings/:id', (req, res) => {
     if (!/^\d{1,12}$/.test(req.params.id)) throw new HttpError(400, 'That isn’t a rating.');
-    if (!removeRating(req.params.id)) throw new HttpError(404, 'That rating was already removed.');
-    res.json({ ok: true });
+    const undo = removeRating(req.params.id);
+    if (!undo) throw new HttpError(404, 'That rating was already removed.');
+    res.json({ ok: true, undo });
+  });
+  /** Puts back a rating you just removed (within 10 minutes, once). */
+  app.post('/api/ratings/undo', (req, res) => {
+    const id = undoRemove(req.body?.token);
+    res.json({ ok: true, rating: ratingById(id) });
   });
   /** Search inside results, AI team and Ask all outputs, conversations, changed files and automations (search.js). */
   app.get('/api/search', (req, res) => {

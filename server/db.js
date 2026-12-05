@@ -275,6 +275,7 @@ export const DEFAULT_SETTINGS = {
   route_prefs: {},
   // Whether your Good / Not good ratings lean Automatic toward the AIs whose work you like (ratings.js). Off keeps them.
   ratings_steer: true,
+  ratings_ask: true,
   // Desktop app only: keep running in the tray when the window closes, start at sign-in, show Windows notifications,
   // and the keys that bring it forward from any program ('off', or one of SHORTCUTS in routes.js).
   desktop: { keep_running: false, open_at_login: false, notifications: true, check_updates: true, shortcut: 'off' },

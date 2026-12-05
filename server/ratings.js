@@ -8,6 +8,7 @@
  *
  * Only you set ratings, from the app's own buttons: no AI tool or assistant function can.
  */
+import crypto from 'node:crypto';
 import { db, getSettings, tx } from './db.js';
 import { HttpError, nowIso } from './util.js';
 
@@ -136,14 +137,67 @@ export function replyRatings(threadId) {
 }
 
 /** Removes one rating, by its id. Returns whether there was one. */
+// Ratings you just removed, kept in memory for a while so Undo can put them back as they were. Never saved anywhere.
+const UNDO_MS = 10 * 60_000;
+const removed = new Map();
+
+/** Removes one rating. Returns a one-time Undo token, or null when it was already gone. */
 export function removeRating(id) {
-  const n = Number(db.prepare('DELETE FROM ratings WHERE id = ?').run(Number(id)).changes);
+  const row = db.prepare('SELECT task_id, thread_id, turn, part, engine, category, value, reason, at FROM ratings WHERE id = ?').get(Number(id));
+  if (!row) return null;
+  db.prepare('DELETE FROM ratings WHERE id = ?').run(Number(id));
   forgetRatings();
-  return n > 0;
+  for (const [k, v] of removed) if (Date.now() - v.at > UNDO_MS) removed.delete(k);
+  while (removed.size >= 50) removed.delete(removed.keys().next().value);
+  const token = crypto.randomBytes(16).toString('hex');
+  removed.set(token, { row: { ...row }, at: Date.now() });
+  return token;
+}
+
+/** Puts a removed rating back as it was, once. Returns its new id. */
+export function undoRemove(token) {
+  if (typeof token !== 'string' || !/^[0-9a-f]{32}$/.test(token)) throw new HttpError(400, 'That can’t be undone.');
+  const u = removed.get(token);
+  removed.delete(token);
+  if (!u || Date.now() - u.at > UNDO_MS) throw new HttpError(404, 'It’s too late to undo that. Rate it again instead.');
+  const r = u.row;
+  const there = r.task_id != null
+    ? db.prepare('SELECT 1 FROM tasks WHERE id = ?').get(r.task_id)
+    : db.prepare('SELECT 1 FROM assistant_threads WHERE id = ?').get(r.thread_id);
+  if (!there) throw new HttpError(404, 'What you rated has been deleted.');
+  const res = db.prepare('INSERT OR IGNORE INTO ratings(task_id, thread_id, turn, part, engine, category, value, reason, at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(r.task_id, r.thread_id, r.turn, r.part, r.engine, r.category, r.value, r.reason, r.at);
+  if (!Number(res.changes)) throw new HttpError(409, 'You’ve rated it again since, so that rating stays.');
+  forgetRatings();
+  return Number(res.lastInsertRowid);
+}
+
+/** The part a waiting task asks about: Ask all's combined answer, an AI team's work, or the result. */
+const MAIN_PART = ['combined', 'builder', 'result'];
+
+/**
+ * Finished work from the last two weeks that you haven't rated at all, newest first: what to ask about on Statistics.
+ * Empty when you've turned off "Ask me to rate recent work".
+ */
+export function waitingForRating(limit = 3) {
+  if (getSettings().ratings_ask === false) return [];
+  const since = new Date(Date.now() - 14 * 86_400_000).toISOString();
+  const out = [];
+  const rows = db.prepare(`SELECT id, name, runner, status, detail, category, finished_at FROM tasks
+    WHERE status = 'completed' AND finished_at >= ? AND NOT EXISTS (SELECT 1 FROM ratings WHERE ratings.task_id = tasks.id)
+    ORDER BY finished_at DESC, id DESC LIMIT 60`).all(since);
+  for (const t of rows) {
+    const can = rateable(t);
+    const main = MAIN_PART.map((p) => can.find((x) => x.part === p)).find(Boolean);
+    if (main) out.push({ task_id: t.id, title: t.name, finished_at: t.finished_at, part: main.part, engine: main.engine });
+    if (out.length >= limit) break;
+  }
+  return out;
 }
 
 /** Clears every rating. Automatic goes back to choosing on strength, limits and reliability alone. */
 export function clearRatings() {
+  removed.clear(); // nothing cleared comes back one at a time
   const n = Number(db.prepare('DELETE FROM ratings').run().changes);
   forgetRatings();
   return n;

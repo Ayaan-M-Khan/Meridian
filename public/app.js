@@ -1515,8 +1515,12 @@ const VIEWS = {
     const ratingsCard = (() => {
       if (!rt) return '';
       const head = `<div class="card-head">${ICON.thumb}<h3 id="ratings-title" tabindex="-1">What your ratings taught Automatic</h3><span class="aside">Last ${rt.window_days} days</span></div>`;
+      const waiting = !st.demo && rt.waiting?.length
+        ? `<div class="rate-waiting"><div class="lineup-label rate-list-head"><span>Waiting for your rating</span><button class="link" data-action="ratings-ask-off">Don’t ask me</button></div>
+            ${rt.waiting.map((w) => `<div class="wait-row"><div class="wait-what min0"><button class="link" data-action="open-task" data-id="${w.task_id}"><span class="ellipsis">${esc(w.title)}</span></button><span class="faint small">Finished ${esc(rel(w.finished_at))}</span></div>${rateRow(w.task_id, w.part, w.engine, w.engine_label, null)}</div>`).join('')}</div>`
+        : '';
       if (!rt.all_time) {
-        return `<section class="card">${head}${emptyBlock('No ratings yet', `Rate a task’s result, each AI’s part in an AI team, the answers in Ask all, or a reply in the chat. Automatic then leans toward the AIs whose work you like, by up to ${rt.max_pct}% for that kind of work.`)}</section>`;
+        return `<section class="card">${head}${waiting}${emptyBlock('No ratings yet', `Rate a task’s result, each AI’s part in an AI team, the answers in Ask all, or a reply in the chat. Automatic then leans toward the AIs whose work you like, by up to ${rt.max_pct}% for that kind of work.`)}</section>`;
       }
       const sign = signPct;
       const lean = (n) => leanBar(n, rt.max_pct);
@@ -1530,6 +1534,7 @@ const VIEWS = {
         : `<div class="form-actions"><button class="btn small ghost" data-action="ratings-clear-ask">${ICON.trash}Clear all ratings</button></div>`;
       return `<section class="card">${head}
         ${rt.steer ? '' : '<div class="callout inline rate-off">Your ratings aren’t steering Automatic right now. <a href="#settings">Turn it back on in Settings → Smart routing.</a></div>'}
+        ${waiting}
         <div class="rate-card">
           <div class="min0">${rt.total ? `<div class="lean-grid">${kinds}</div>` : `<p class="muted small">None of your ratings are from the last ${rt.window_days} days, so they don’t lean Automatic now.</p>`}${reasons}</div>
           <div class="min0">${allRatings(rt, st.demo)}</div>
@@ -1838,6 +1843,7 @@ const VIEWS = {
               </select></label>`;
           }).join('')}</div>
           <label class="switch summary-switch"><span><span class="switch-label">Let my ratings steer Automatic</span><span class="faint small">Your Good and Not good from the last 90 days lean each kind of work toward the AIs whose work you like, by up to 10%. Off keeps your ratings but stops using them. <a href="#stats">See what they changed</a></span></span><input type="checkbox" data-setting="ratings_steer" ${st.ratings_steer !== false ? 'checked' : ''} ${dis}></label>
+          <label class="switch summary-switch"><span><span class="switch-label">Ask me to rate recent work</span><span class="faint small">Statistics lists up to three tasks from the last two weeks you haven’t rated yet, with Good and Not good beside each.</span></span><input type="checkbox" data-setting="ratings_ask" ${st.ratings_ask !== false ? 'checked' : ''} ${dis}></label>
         </section>
 
         <section class="card span-2"><div class="card-head">${ICON.team}<h3>AI team</h3></div>
@@ -3377,6 +3383,9 @@ function ratingWhere(x) {
 function ratingItem(x, remove = false) {
   const where = ratingWhere(x);
   const what = `${x.engine_label}’s ${x.part_label}`;
+  if (x.removed) {
+    return `<div class="route-row rating-row rating-gone"><span class="faint small min0 ellipsis">Removed your rating of ${esc(what)}${x.title ? ` · ${esc(x.title)}` : ''}</span>${x.undo ? `<button class="btn small ghost" data-action="rating-undo" data-id="${x.id}" data-token="${esc(x.undo)}" aria-label="${esc(`Undo: put back your rating of ${what}`)}">Undo</button>` : ''}</div>`;
+  }
   return `<div class="route-row rating-row"><span class="rated-mark ${x.value > 0 ? 'good' : 'poor'}" role="img" aria-label="${x.value > 0 ? 'Good' : 'Not good'}">${ICON.thumb}</span>
     <div class="min0"><div class="route-title rated-title"><span class="rated-what">${esc(what)}</span>${where ? `<span aria-hidden="true">·</span>${where}` : ''}</div><div class="route-why ellipsis">${esc(x.kind)}${x.reason_label ? ` · ${esc(x.reason_label)}` : ''}</div></div>
     <span class="route-time">${esc(rel(x.at))}</span>${remove && x.id ? `<button class="btn icon-btn ghost rating-remove" data-action="rating-remove" data-id="${x.id}"${x.thread_id ? ` data-thread="${x.thread_id}"` : ''} aria-label="${esc(`Remove your rating of ${what}${x.title ? ` (${x.title})` : ''}`)}" title="Remove this rating">${ICON.x}</button>` : ''}</div>`;
@@ -3389,16 +3398,29 @@ function allRatings(rt, demo) {
     const more = !demo && rt.all_time ? `<button class="link" data-action="ratings-all">${rt.all_time > rt.recent.length ? `See all ${rt.all_time}` : 'See them all'} and remove any</button>` : '';
     return `<div class="lineup-label rate-list-head"><span>Your latest ratings</span>${more}</div><div class="route-list">${rt.recent.map((x) => ratingItem(x)).join('')}</div>`;
   }
-  const left = all.total - all.rows.length;
-  return `<div class="lineup-label rate-list-head"><span id="all-ratings-title" tabindex="-1">All your ratings · ${all.total}</span><button class="link" data-action="ratings-all-close">Done</button></div>
-    ${all.rows.length ? `<div class="route-list rate-all">${all.rows.map((x) => ratingItem(x, true)).join('')}</div>` : '<p class="muted small">No ratings left.</p>'}
+  const f = all.filter;
+  const filtered = Boolean(f.engine || f.value);
+  const left = all.total - all.rows.filter((x) => !x.removed).length;
+  const engines = all.engines ?? [];
+  const pick = engines.length > 1 || f.engine
+    ? `<select class="input rate-filter-ai" data-action-change="ratings-filter-engine" aria-label="Which AI’s ratings"><option value="">Every AI</option>${engines.map((e) => `<option value="${esc(e.id)}"${f.engine === e.id ? ' selected' : ''}>${esc(e.label)} (${e.n})</option>`).join('')}</select>`
+    : '';
+  const seg = `<div class="seg" role="group" aria-label="Which ratings">${[['', 'All'], ['good', 'Good'], ['poor', 'Not good']].map(([v, t]) => `<button type="button" class="seg-btn" data-action="ratings-filter-value" data-value="${v}" aria-pressed="${(f.value ?? '') === v}">${t}</button>`).join('')}</div>`;
+  return `<div class="lineup-label rate-list-head"><span id="all-ratings-title" tabindex="-1">${filtered ? 'Matching ratings' : 'All your ratings'} · ${all.total}</span><button class="link" data-action="ratings-all-close">Done</button></div>
+    <div class="rate-filter">${pick}${seg}</div>
+    ${all.rows.length ? `<div class="route-list rate-all">${all.rows.map((x) => ratingItem(x, true)).join('')}</div>` : `<p class="muted small">${filtered ? 'None of your ratings match.' : 'No ratings left.'}</p>`}
     ${left > 0 ? `<div class="form-actions"><button class="btn small ghost" data-action="ratings-more">Show ${Math.min(50, left)} more</button></div>` : ''}`;
 }
 
+/** Loads the full list (from the start, or the next page), keeping the filter. */
 async function loadAllRatings(more = false) {
-  const from = more ? S.allRatings?.rows.length ?? 0 : 0;
-  const r = await api(`/api/ratings?offset=${from}&limit=50`);
-  S.allRatings = { rows: more ? [...(S.allRatings?.rows ?? []), ...r.rows] : r.rows, total: r.total };
+  const f = S.allRatings?.filter ?? { engine: null, value: null };
+  const kept = more ? S.allRatings?.rows ?? [] : [];
+  const q = new URLSearchParams({ offset: String(kept.filter((x) => !x.removed).length), limit: '50' });
+  if (f.engine) q.set('engine', f.engine);
+  if (f.value) q.set('value', f.value);
+  const r = await api(`/api/ratings?${q}`);
+  S.allRatings = { rows: [...kept, ...r.rows], total: r.total, engines: r.engines, filter: f };
 }
 
 /** An AI's page: how you've rated its work, and how that leans Automatic for it. */
@@ -4590,15 +4612,18 @@ const ACTIONS = {
     const buttons = [...document.querySelectorAll('[data-action="rating-remove"]')];
     const at = buttons.indexOf(el);
     el.disabled = true;
+    let r;
     try {
-      await api(`/api/ratings/${el.dataset.id}`, { method: 'DELETE' });
-      toast('Rating removed');
+      r = await api(`/api/ratings/${el.dataset.id}`, { method: 'DELETE' });
+      toast('Rating removed. Undo puts it back.');
     } catch (err) {
       el.disabled = false;
       return toast(err.message, true);
     }
-    if (S.allRatings) {
-      S.allRatings.rows = S.allRatings.rows.filter((x) => String(x.id) !== el.dataset.id);
+    const row = S.allRatings?.rows.find((x) => String(x.id) === el.dataset.id);
+    if (row) {
+      row.removed = true;
+      row.undo = r.undo ?? null;
       S.allRatings.total = Math.max(0, S.allRatings.total - 1);
     }
     S.statsAt = 0;
@@ -4607,7 +4632,56 @@ const ACTIONS = {
     if (el.dataset.thread && String(S.chat.thread?.id) === el.dataset.thread) S.chat.thread.ratings = (await api(`/api/assistant/threads/${el.dataset.thread}`)).ratings ?? {};
     renderPage();
     const left = [...document.querySelectorAll('[data-action="rating-remove"]')];
-    (left[Math.min(at, left.length - 1)] ?? $('#all-ratings-title'))?.focus();
+    ($(`[data-action="rating-undo"][data-id="${el.dataset.id}"]`) ?? left[Math.min(at, left.length - 1)] ?? $('#all-ratings-title'))?.focus();
+  },
+  /** Puts back a rating just removed, where it was in the list. */
+  async 'rating-undo'(el) {
+    el.disabled = true;
+    const rows = S.allRatings?.rows ?? [];
+    const i = rows.findIndex((x) => String(x.id) === el.dataset.id);
+    let r;
+    try {
+      r = await api('/api/ratings/undo', { method: 'POST', body: { token: el.dataset.token } });
+    } catch (err) {
+      if (i >= 0) rows[i].undo = null;
+      renderPage();
+      $('#all-ratings-title')?.focus();
+      return toast(err.message, true);
+    }
+    if (i >= 0 && r.rating) {
+      rows[i] = r.rating;
+      S.allRatings.total += 1;
+    }
+    S.statsAt = 0;
+    S.toolRatings = null;
+    const th = r.rating?.thread_id;
+    if (th && String(S.chat.thread?.id) === String(th)) S.chat.thread.ratings = (await api(`/api/assistant/threads/${th}`)).ratings ?? {};
+    renderPage();
+    ($(`[data-action="rating-remove"][data-id="${r.rating?.id}"]`) ?? $('#all-ratings-title'))?.focus();
+    toast('Rating put back');
+  },
+  /** Filters the full list to Good or Not good. */
+  async 'ratings-filter-value'(el) {
+    if (!S.allRatings) return;
+    S.allRatings.filter = { ...S.allRatings.filter, value: el.dataset.value || null };
+    await loadAllRatings();
+    renderPage();
+    $(`[data-action="ratings-filter-value"][data-value="${el.dataset.value}"]`)?.focus();
+  },
+  /** Statistics stops asking about recent work; Settings → Smart routing turns it back on. */
+  async 'ratings-ask-off'(el) {
+    el.disabled = true;
+    try {
+      await api('/api/settings', { method: 'PUT', body: { ratings_ask: false } });
+    } catch (err) {
+      el.disabled = false;
+      return toast(err.message, true);
+    }
+    if (S.stats?.ratings) S.stats.ratings.waiting = [];
+    if (S.data?.settings) S.data.settings.ratings_ask = false;
+    renderPage();
+    $('#ratings-title')?.focus();
+    toast('Statistics won’t ask again. Turn it back on in Settings → Smart routing.');
   },
   /** An AI team that stopped partway: a new attempt that keeps the steps it finished and starts where it stopped. */
   async 'task-resume'(el) {
@@ -4835,6 +4909,18 @@ async function onChange(e) {
     redrawCloudSync();
     return;
   }
+  if (act === 'ratings-filter-engine') {
+    if (!S.allRatings) return;
+    S.allRatings.filter = { ...S.allRatings.filter, engine: el.value || null };
+    try {
+      await loadAllRatings();
+    } catch (err) {
+      return toast(err.message, true);
+    }
+    renderPage();
+    $('[data-action-change="ratings-filter-engine"]')?.focus();
+    return;
+  }
   if (act === 'pick-thread') {
     if (el.value) openThread(el.value).catch((err) => toast(err.message, true));
     return;
@@ -4971,7 +5057,7 @@ async function onChange(e) {
   if (el.dataset.setting) {
     try {
       await api('/api/settings', { method: 'PUT', body: { [el.dataset.setting]: el.checked } });
-      if (el.dataset.setting === 'ratings_steer') S.statsAt = 0;
+      if (el.dataset.setting === 'ratings_steer' || el.dataset.setting === 'ratings_ask') S.statsAt = 0;
       toast('Setting saved');
       await load({ force: true });
     } catch (err) {

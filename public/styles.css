@@ -1774,3 +1774,14 @@ pre.check-out { margin-top: 8px; max-height: 280px; overflow: auto; white-space:
 .rating-remove { width: 26px; min-height: 26px; color: var(--text-3); }
 .rating-remove svg { width: 13px; height: 13px; }
 .rating-remove:hover { color: var(--err); }
+
+/* 1.19: filters on the full list, Undo in place, and recent work waiting for a rating. */
+.rate-filter { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 6px 0 8px; }
+.rate-filter .rate-filter-ai { width: auto; max-width: 100%; min-width: 0; padding-block: 4px; font-size: 12.5px; }
+.route-row.rating-row.rating-gone { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; }
+.rate-waiting { margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.wait-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 14px; padding: 6px 0; }
+.wait-row + .wait-row { border-top: 1px solid var(--border); }
+.wait-what { display: flex; align-items: baseline; gap: 8px; flex: 1 1 220px; }
+.wait-what .link { min-width: 0; max-width: 100%; display: inline-flex; }
+.wait-row .rate-row { margin-top: 0; }

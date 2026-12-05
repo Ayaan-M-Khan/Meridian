@@ -5,7 +5,7 @@
 import { db, getSettings } from './db.js';
 import { adapters } from './adapters/index.js';
 import { CATEGORIES } from './router.js';
-import { PARTS, RATING_WEIGHT, REASONS, WINDOW_DAYS, leanOf, windowStart } from './ratings.js';
+import { PARTS, RATING_WEIGHT, REASONS, WINDOW_DAYS, leanOf, waitingForRating, windowStart } from './ratings.js';
 import { lastNDays, startOfUtcMonth, utcDay } from './util.js';
 
 const median = (xs) => {
@@ -38,17 +38,24 @@ const ENGINE_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 /**
  * Your ratings, newest first, a page at a time; for one AI when `engine` is given, with how they lean it for each kind of
- * work (last 90 days) and its totals.
+ * work (last 90 days) and its totals. `value` 'good' or 'poor' keeps only Good or Not good. `engines` lists every AI
+ * you've rated, for the filter.
  */
-export function listRatings({ engine = null, offset = 0, limit = 50 } = {}) {
+export function listRatings({ engine = null, value = null, offset = 0, limit = 50 } = {}) {
   const one = typeof engine === 'string' && ENGINE_ID.test(engine) ? engine : null;
+  const sign = value === 'good' ? 1 : value === 'poor' ? -1 : null;
   const off = Math.max(0, Math.min(100_000, Math.trunc(Number(offset)) || 0));
   const lim = Math.max(1, Math.min(100, Math.trunc(Number(limit)) || 50));
-  const where = one ? 'WHERE r.engine = ?' : '';
-  const args = one ? [one] : [];
+  const conds = [];
+  const args = [];
+  if (one) conds.push('r.engine = ?') && args.push(one);
+  if (sign) conds.push('r.value = ?') && args.push(sign);
+  const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
   const rows = db.prepare(`${RATING_ROWS} ${where} ORDER BY r.at DESC, r.id DESC LIMIT ? OFFSET ?`).all(...args, lim, off).map(ratingRow);
   const total = db.prepare(`SELECT COUNT(*) AS n, SUM(value > 0) AS up, SUM(value < 0) AS down FROM ratings r ${where}`).get(...args);
-  const out = { rows, total: total.n, up: total.up ?? 0, down: total.down ?? 0, offset: off, limit: lim };
+  const out = { rows, total: total.n, up: total.up ?? 0, down: total.down ?? 0, offset: off, limit: lim, value: sign ? value : null };
+  out.engines = db.prepare('SELECT engine, COUNT(*) AS n FROM ratings GROUP BY engine ORDER BY n DESC, engine').all()
+    .map((r) => ({ id: r.engine, label: ENGINE_LABEL(r.engine), n: r.n }));
   if (one) {
     out.engine = { id: one, label: ENGINE_LABEL(one), vendor: ENGINE_VENDOR(one) };
     out.kinds = db.prepare('SELECT category, SUM(value > 0) AS up, SUM(value < 0) AS down FROM ratings WHERE engine = ? AND at >= ? GROUP BY category').all(one, windowStart())
@@ -60,6 +67,17 @@ export function listRatings({ engine = null, offset = 0, limit = 50 } = {}) {
     out.steer = getSettings().ratings_steer !== false;
   }
   return out;
+}
+
+/** One rating as the interface shows it, or null. */
+export function ratingById(id) {
+  const r = db.prepare(`${RATING_ROWS} WHERE r.id = ?`).get(Number(id));
+  return r ? ratingRow(r) : null;
+}
+
+/** Recent finished work you haven't rated, with who did the part it asks about. */
+export function waitingRows() {
+  return waitingForRating().map((w) => ({ ...w, engine_label: ENGINE_LABEL(w.engine), part_label: PARTS[w.part]?.label ?? w.part }));
 }
 
 export function ratingsCard() {
@@ -84,6 +102,8 @@ export function ratingsCard() {
   const recent = db.prepare(`${RATING_ROWS} ORDER BY r.at DESC, r.id DESC LIMIT 8`).all().map(ratingRow);
   return {
     steer: getSettings().ratings_steer !== false,
+    ask: getSettings().ratings_ask !== false,
+    waiting: waitingRows(),
     window_days: WINDOW_DAYS,
     max_pct: Math.round(100 * RATING_WEIGHT),
     total: rows.reduce((a, r) => a + r.up + r.down, 0),
