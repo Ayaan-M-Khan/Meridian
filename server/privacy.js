@@ -29,9 +29,9 @@ export const DATA_FLOWS = [
   },
   {
     to: 'Your Cloud Runner (your app in Google AI Studio), if you connect it',
-    what: 'Its access key (one you created there, or one it made when you signed in to it from Meridian), to read your jobs and their token counts. With cloud sync on, also an encrypted copy of what a backup file holds, which only your passphrase opens. The passphrase never leaves this computer.',
-    when: 'On each sync of API tools, only if you connected it. With cloud sync on, at most once an hour when something changed, and when you back up or restore. Signing in sends it this computer’s name, shown on the runner’s Allow page and its key list.',
-    terms: 'The key is encrypted on this computer; revoke it in the runner to cut Meridian off. The runner keeps the newest five copies in its Google Cloud project, and can’t read them.',
+    what: 'Its access key (one you created there, or one it made when you signed in to it from Meridian), to read your jobs and their token counts. With cloud sync on, also an encrypted copy of what a backup file holds, which only your passphrase opens. The passphrase never leaves this computer. With usage stats on, a summary of counts for the runner’s Overview page: tokens and requests per AI app, runs and how they went, the kinds of things you asked for, each AI app’s connection status and whether backups are working, under this computer’s name. Never prompts, answers, task, project or folder names, files or keys.',
+    when: 'On each sync of API tools, only if you connected it. With cloud sync on, a couple of minutes after you change something, at most once an hour for anything else, when the app quits or updates if something changed, and when you back up or restore. Usage stats: every 10 minutes when they changed and every 20 minutes otherwise, while the app runs. Signing in sends it this computer’s name, shown on the runner’s Allow page and its key list.',
+    terms: 'The key is encrypted on this computer; revoke it in the runner to cut Meridian off. The runner keeps the newest five copies and one a day for the week before in its Google Cloud project, and can’t read them. Usage stats are on once you connect a runner: turning them off in Settings → Cloud sync also takes this computer’s off the runner, and you can remove any computer’s stats on the runner’s Overview page.',
   },
   {
     to: 'Google, if you sign in with Google',

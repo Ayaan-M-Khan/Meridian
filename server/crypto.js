@@ -46,6 +46,8 @@ export function decrypt(blob, aad = '') {
 export const secretHint = (s) => (s.length > 12 ? `${s.slice(0, 7)}…${s.slice(-4)}` : '••••');
 export const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 export const randomToken = (bytes = 32) => crypto.randomBytes(bytes).toString('base64url');
+/** A stable name for something on this computer (base64url), made from the encryption key without revealing it. */
+export const derivedId = (label) => crypto.createHmac('sha256', masterKey()).update(`meridian:${label}`).digest('base64url');
 
 export function safeEqual(a, b) {
   const x = Buffer.from(sha256(String(a)));

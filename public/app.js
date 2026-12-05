@@ -221,6 +221,13 @@ const engineById = (id, label) => engineLogo({ id, label, vendor: ENGINE_VENDOR[
 // Google's "G" mark, used as Google's sign-in branding guidelines describe (on a plain button, with "Continue with Google").
 const GOOGLE_G = '<svg viewBox="0 0 48 48" aria-hidden="true" width="18" height="18"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
 const EYE = svg('<path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/>');
+/** The username last signed in here, so the next sign-in only asks for the password. Kept on this computer only. */
+const LAST_USER = 'acc-last-user';
+/** Behind the sign-in page's brand panel: a globe's meridians, turning slowly (still if you prefer less motion). */
+const SI_ART = `<svg class="si-art" viewBox="0 0 400 400" aria-hidden="true" focusable="false">
+  <circle cx="200" cy="200" r="190"/><path d="M10 200H390M23.4 130H376.6M23.4 270H376.6M61.4 70H338.6M61.4 330H338.6"/>
+  <ellipse class="m" cx="200" cy="200" rx="190" ry="190"/><ellipse class="m" cx="200" cy="200" rx="190" ry="190"/>
+  <ellipse class="m" cx="200" cy="200" rx="190" ry="190"/><ellipse class="m" cx="200" cy="200" rx="190" ry="190"/></svg>`;
 
 async function showAuth(view = null, message = '') {
   closeModal();
@@ -260,6 +267,7 @@ function renderAuth() {
       <div class="si-step">First run</div>
       <h1>Create your account</h1>
       <p class="si-lead">This is the only account for Meridian on this computer. You’ll use it to sign in each time.</p>
+      <p class="si-note">${ICON.repeat}<span><b>Moving from another computer?</b> Create your account here first, then bring your data over from your Cloud Runner. Meridian shows you how once you’re in.</span></p>
       <div class="si-field"><label for="f-user">Username</label><input class="si-input" id="f-user" name="username" autocomplete="username" required autocapitalize="off" spellcheck="false" maxlength="64"></div>
       ${passField('f-pass', 'Password', 'new-password', 'minlength="12" aria-describedby="pw-rules"')}
       <div class="si-meter" aria-hidden="true"><i id="pw-bar"></i></div>
@@ -293,10 +301,17 @@ function renderAuth() {
       <p class="si-fine">Google doesn’t allow its sign-in page inside apps, so it opens in your browser. Nothing from your browser is shared with this app except the sign-in result.</p>
     </div>`;
   } else {
+    // Signed in here before: just the password, with your name to show whose account it is.
+    const known = readStore(LAST_USER);
+    const who = known
+      ? `<div class="si-who"><span class="si-avatar" aria-hidden="true">${esc([...known][0] ?? '')}</span><span class="si-who-name"><b>${esc(known)}</b><span>Your Meridian account on this computer</span></span><button type="button" class="si-link" data-action="auth-other-user">Not you?</button></div>
+        <input id="f-user" name="username" autocomplete="username" value="${esc(known)}" hidden>`
+      : `<p class="si-lead">Use your Meridian account on this computer.</p>
+        <div class="si-field"><label for="f-user">Username</label><input class="si-input" id="f-user" name="username" autocomplete="username" required autocapitalize="off" spellcheck="false" maxlength="64"></div>`;
     main = `<form class="si-form" data-form="login" autocomplete="on">
+      ${known ? '<div class="si-step">Welcome back</div>' : ''}
       <h1>Sign in</h1>
-      <p class="si-lead">Use your Meridian account on this computer.</p>
-      <div class="si-field"><label for="f-user">Username</label><input class="si-input" id="f-user" name="username" autocomplete="username" required autocapitalize="off" spellcheck="false" maxlength="64"></div>
+      ${who}
       ${passField('f-pass', 'Password', 'current-password')}
       <div class="si-caps" id="caps" hidden>Caps Lock is on</div>
       ${remember}
@@ -309,19 +324,21 @@ function renderAuth() {
   $('#root').innerHTML = `<div class="si">
     <div class="si-shell">
       <aside class="si-brand" aria-label="About Meridian">
+        ${SI_ART}
         <div class="si-mark">${ICON.brand}</div>
         <div class="si-name">Meridian</div>
         <h2 class="si-tag">Your AI tools, usage and work, in one secure place.</h2>
         <ul class="si-points">
           <li>${ICON.shield}<span><b>Stays on this computer.</b> Your data leaves it only when you use an AI, under your own account.</span></li>
-          <li>${ICON.key}<span><b>Protected.</b> Passwords are hashed, keys are encrypted, and sign-in attempts are limited.</span></li>
-          <li>${svg('<rect x="4" y="1.8" width="8" height="12.4" rx="1.6"/><path d="M7 11.6h2"/>')}<span><b>Two-step verification.</b> Add a code from your phone for extra protection.</span></li>
+          <li>${ICON.repeat}<span><b>Backed up, encrypted.</b> Cloud sync keeps a copy in your own Cloud Runner that only your passphrase opens, ready for your other computers.</span></li>
+          <li>${ICON.key}<span><b>Protected.</b> Passwords are hashed, keys are encrypted, sign-in attempts are limited, and two-step verification adds a code from your phone.</span></li>
         </ul>
         <div class="si-foot">${a.version ? `Version ${esc(a.version)} · ` : ''}Not affiliated with the AI companies whose tools it shows.</div>
       </aside>
       <main class="si-main">${main}</main>
     </div></div>`;
-  ($('#f-user') ?? $('#f-code2') ?? $('.si-main button'))?.focus();
+  const first = a.view === 'login' && $('#f-user')?.hidden ? $('#f-pass') : $('#f-user') ?? $('#f-code2') ?? $('.si-main button');
+  first?.focus();
 }
 
 /** Opens Google's sign-in page in the browser and waits for the result. */
@@ -516,10 +533,13 @@ function updateStatus() {
   const s = d.stats;
   const engine = d.engine_choice === 'auto' ? 'Automatic' : d.engine?.label ?? 'No AI';
   const next = (d.automations ?? []).filter((a) => a.enabled && a.next_run_at).sort((a, b) => a.next_run_at.localeCompare(b.next_run_at))[0];
+  const cloud = syncStanding(d.cloud_sync);
+  const cloudDot = { ok: 'd-ok', pending: 'd-info', retry: 'd-warn', warn: 'd-warn' };
   left.innerHTML = [
     d.demo ? '<button class="wb-si wb-si-demo" data-action="toggle-demo" title="Exit demo">Demo data</button>' : '',
     `<a class="wb-si" href="#settings" title="Which AI answers">${ICON.spark}<span>${esc(engine)}</span></a>`,
     `<a class="wb-si ${s.needs_attention ? 'warn' : ''}" href="#tools" title="Connected tools"><span class="nav-dot ${s.needs_attention ? 'd-warn' : 'd-ok'}"></span><span>${plural(s.connected, 'tool')}${s.needs_attention ? ` · ${s.needs_attention} need attention` : ''}</span></a>`,
+    cloud ? `<button class="wb-si ${cloud.tone === 'warn' ? 'warn' : ''}" data-action="go-cloud-sync" title="Cloud sync">${cloud.tone === 'busy' ? '<span class="spin"></span>' : `<span class="nav-dot ${cloudDot[cloud.tone]}"></span>`}<span>${esc(cloud.text)}</span></button>` : '',
     `<a class="wb-si" href="#tasks" title="Running now">${ICON.play}<span>${s.running} running</span></a>`,
     next && d.automations_paused ? `<a class="wb-si hide-md" href="#automations" title="Nothing runs on a schedule until you resume them">${ICON.pause}<span>Automations paused</span></a>`
       : next ? `<a class="wb-si hide-md" href="#automations" title="${esc(next.name)}">${ICON.repeat}<span>${esc(next.name)} ${esc(rel(next.next_run_at))}</span></a>` : '',
@@ -2056,25 +2076,84 @@ function updateCard(d) {
 // ── Cloud sync (Settings): an encrypted copy of your data in your Cloud Runner (server/cloud-sync.js) ──
 const fmtBytes = (n) => (n == null ? 'size unknown' : n < 1024 ? `${n} bytes` : n < 1024 ** 2 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 ** 2).toFixed(1)} MB`);
 const copies = (n) => `${n} ${n === 1 ? 'copy' : 'copies'}`;
+const REFUSED_KEY = /refused the access key/;
+/** "in 3m", or "in a moment" when it's due within the minute. */
+const dueIn = (iso) => (iso && Date.parse(iso) - Date.now() >= 60_000 ? rel(iso) : 'in a moment');
+/** The card says when Meridian tries again, so a message that already promises it loses that line. */
+const plainError = (msg) => String(msg ?? '').replace(/\s*Meridian tries again shortly\.$/, '');
+
+/**
+ * Where cloud sync stands, in a few words: from the card's view, or from /api/state's brief for the status bar. The
+ * tone is busy, ok, pending, retry (a failure that may pass by itself) or warn (one that needs you). Null when it's off.
+ */
+function syncStanding(c) {
+  if (!c?.enabled) return null;
+  const err = 'error' in c ? c.error : c.last_error ? { retrying: c.retrying, alerted: c.alerted, signin: REFUSED_KEY.test(c.last_error) } : null;
+  if (c.busy) return { tone: 'busy', text: 'Backing up now…' };
+  if (err?.signin) return { tone: 'warn', text: 'Cloud sync: sign in again' };
+  if (err && (!err.retrying || err.alerted)) return { tone: 'warn', text: 'Cloud sync needs attention' };
+  if (err) return { tone: 'retry', text: `Backup: trying again ${dueIn(c.next_at)}` };
+  if (c.pending) return { tone: 'pending', text: `Changes back up ${dueIn(c.next_at)}` };
+  if (c.last_upload_at) return { tone: 'ok', text: `Backed up ${rel(c.last_upload_at)}` };
+  return { tone: 'pending', text: 'First backup soon' };
+}
+
+/** The card's status: the last copy and the next, or what went wrong and when Meridian tries again. */
+function syncNow(c, st) {
+  const last = c.last_upload_at ? `The last copy went up ${esc(rel(c.last_upload_at))}.` : 'No copy has gone up yet.';
+  if (st.tone === 'retry') {
+    return `<div class="callout info small">Couldn’t back up just now: ${esc(plainError(c.last_error))} Meridian tries again ${esc(dueIn(c.next_at))}. ${last}</div>`;
+  }
+  if (st.tone === 'warn') return `<div class="callout warn small">Couldn’t back up${c.last_upload_at ? ` (the last copy is from ${esc(rel(c.last_upload_at))})` : ''}: ${esc(c.last_error)}</div>`;
+  const dev = `<b>${esc(c.device)}</b>`;
+  const [icon, head, sub] = st.tone === 'busy'
+    ? ['<span class="spin"></span>', 'Backing up now…', `Encrypting and uploading a copy from ${dev}.`]
+    : st.tone === 'ok'
+      ? [ICON.check, `Backed up ${esc(rel(c.last_upload_at))}`, `From ${dev}. Your next change goes up a couple of minutes after you make it.`]
+      : c.pending
+        ? [ICON.clock, `Your changes go up ${esc(dueIn(c.next_at))}`, `${c.last_upload_at ? `${last} ` : ''}Meridian waits a moment, so a burst of changes goes up as one copy.`]
+        : [ICON.clock, `The first copy goes up ${esc(dueIn(c.next_at))}`, `From ${dev}.`];
+  return `<div class="sync-now tone-${st.tone}" role="status">${icon}<div><b>${head}</b><span>${sub}</span></div></div>`;
+}
+
+/** Usage stats on the runner's Overview page (server/cloud-stats.js): on or off, and how the last send went. */
+function cloudStatsBlock(c, d) {
+  const s = c.stats;
+  if (!s?.connected) return '';
+  const addr = c.runner_address ? (/^https?:\/\//.test(c.runner_address) ? c.runner_address : `https://${c.runner_address}`) : null;
+  const line = !s.enabled
+    ? 'Off: nothing from this computer goes to your runner’s Overview page.'
+    : s.busy
+      ? 'Sending…'
+      : s.state && s.state !== 'ok' && s.last_error
+        ? esc(s.last_error)
+        : `${s.last_sent_at ? `Updated ${esc(rel(s.last_sent_at))}. ` : 'Goes up within 10 minutes. '}Counts only: tokens, runs and how each AI app is doing, never prompts, answers, names or keys.`;
+  return `<div class="cloud-stats">
+    <div class="cloud-list-head"><b class="small">On your runner’s Overview page</b>${addr ? `<a class="small" href="${esc(addr)}" target="_blank" rel="noopener">Open your runner ${ICON.external}</a>` : ''}</div>
+    <label class="switch"><span><span class="switch-label">Show this computer’s usage stats there</span><span class="faint small">${line}</span></span><input type="checkbox" data-action-change="cloud-stats" ${s.enabled ? 'checked' : ''} ${d.demo ? 'disabled' : ''}></label>
+  </div>`;
+}
 
 function cloudSyncCard(d) {
   const c = S.cloudSync;
   const dis = d.demo ? 'disabled' : '';
-  const tag = c?.enabled ? `<span class="tag ${c.last_error ? 'warn-tag' : 'accent'}">${c.last_error ? 'Needs attention' : 'On'}</span>` : '';
+  const st = syncStanding(c);
+  const tag = st ? `<span class="tag ${st.tone === 'warn' ? 'warn-tag' : 'accent'}">${st.tone === 'warn' ? 'Needs attention' : 'On'}</span>` : '';
   const wrap = (body) => `<section class="card" id="cloud-sync"><div class="card-head">${ICON.repeat}<h3>Cloud sync</h3>${tag}</div>${body}</section>`;
   if (!c) return wrap('<p class="muted small">Loading…</p>');
-  const intro = '<p class="muted small">Keeps an encrypted copy of your tools, tasks and their results, conversations, alerts and settings in your Cloud Runner, your own app in Google AI Studio. On another computer, connect the same runner and restore the copy there. It’s encrypted on this computer with your passphrase, which never leaves it, so neither the runner nor Google can read it. Like a backup file, it never includes your password or API keys.</p>';
+  const intro = '<p class="muted small">Keeps an encrypted copy of your tools, tasks and their results, conversations, alerts and settings in your Cloud Runner, your own app in Google AI Studio, so another computer can pick up where this one left off. It’s encrypted here with your passphrase, which never leaves this computer, so neither the runner nor Google can read it. Like a backup file, it never includes your password or API keys.</p>';
   if (!c.connection) {
-    return wrap(`${intro}<p class="small"><b>First, connect your Cloud Runner.</b> Then turn on cloud sync here, or restore a copy from another computer.</p>${runnerLinkBlock(c, d)}`);
+    return wrap(`${intro}<ol class="cloud-steps small"><li class="now">Sign in to your Cloud Runner with Google.</li><li>Choose a passphrase, or bring over the copy from your other computer.</li></ol>${runnerLinkBlock(c, d)}`);
   }
   let status = '';
   // A refused key (revoked in the runner, say) is fixed by signing in again, which makes a new one.
-  const refused = [c.connection.error, c.enabled ? c.last_error : null].some((e) => e && /refused the access key/.test(e));
-  if (refused) status = `<div class="callout warn small">Your runner no longer accepts this computer’s access key, so nothing can sync. Sign in again to connect.</div>${runnerLinkBlock(c, d, { again: true })}`;
-  else if (c.enabled && c.last_error) status = `<div class="callout warn small">Couldn’t back up${c.last_upload_at ? ` (the last copy is from ${esc(rel(c.last_upload_at))})` : ''}: ${esc(c.last_error)}</div>`;
-  else if (c.enabled) {
-    const dev = `<b>${esc(c.device)}</b>`;
-    status = `<p class="small">${c.busy ? `Uploading a copy from ${dev}…` : c.last_upload_at ? `The last copy from ${dev} went up ${esc(rel(c.last_upload_at))}.` : `No copy from ${dev} in the cloud yet; one goes up within the hour.`} Meridian checks once an hour and uploads a new copy only when something changed.</p>`;
+  const refused = [c.connection.error, c.enabled ? c.last_error : null].some((e) => e && REFUSED_KEY.test(e));
+  if (refused) status = `<div class="callout warn small">Your runner no longer accepts this computer’s access key, so nothing can back up. Sign in again to connect.</div>${runnerLinkBlock(c, d, { again: true })}`;
+  else if (c.enabled) status = syncNow(c, st);
+  else if (S.cloudBackups?.length) {
+    // Just connected on a new computer: say what's there, so the next step is plain.
+    const from = [...new Set(S.cloudBackups.map((b) => b.device).filter(Boolean))].slice(0, 3);
+    status = `<div class="callout info small">Your runner has ${copies(S.cloudBackups.length)}${from.length ? ` from <b>${from.map(esc).join('</b>, <b>')}</b>` : ''}. Restore one to bring that data here, or turn on cloud sync with the same passphrase to back up this computer as well.</div>`;
   }
   // In the desktop app, nothing runs once the window closes unless Meridian stays in the tray, so say so and offer it.
   const desk = d.settings?.desktop ?? {};
@@ -2087,11 +2166,12 @@ function cloudSyncCard(d) {
       <button class="btn" data-action="cloud-list" ${dis}>${ICON.download}Copies in the cloud</button>
       <button class="btn ghost" data-action="cloud-off" ${dis}>Turn off</button>`
     : `<button class="btn primary" data-action="cloud-setup" ${dis}>${ICON.shield}Turn on cloud sync…</button>
-      <button class="btn" data-action="cloud-list" ${dis}>${ICON.download}Restore from the cloud…</button>`;
+      ${S.cloudBackups ? '' : `<button class="btn" data-action="cloud-list" ${dis}>${ICON.download}Restore from the cloud…</button>`}`;
   return wrap(`${intro}${status}
     ${S.cloudSetupOpen && !c.enabled ? cloudSetupForm(c) : `<div class="form-actions">${actions}</div>`}
     ${S.cloudBackups ? cloudBackupsList(d) : ''}
-    <p class="fine">Uses your Cloud Runner connection (${esc(c.connection.name)}) and its access key; there’s nothing else to paste. The runner keeps the newest five copies in its Google Cloud project.</p>`);
+    ${cloudStatsBlock(c, d)}
+    <p class="fine">Changes go up a couple of minutes after you make them, anything else once an hour, and a last copy when Meridian quits or updates. It uses your Cloud Runner connection (${esc(c.connection.name)}) and its access key, so there’s nothing else to paste. The runner keeps the newest five copies, and one a day for the week before.</p>`);
 }
 
 /** Signing in to your runner with Google instead of pasting a key (server/cloud-link.js), or the wait while you allow it. */
@@ -2144,15 +2224,18 @@ async function runnerLink(runner) {
     }
     toast(p.added ? 'Connected to your Cloud Runner' : 'Signed in to your Cloud Runner again');
     await loadCloudSync({ force: true });
-    // On a new computer the next step is usually restoring a copy, so the list is shown straight away.
+    // The next step follows straight on: the copies from your other computer to restore if the runner has some,
+    // or else choosing a passphrase.
     if (!S.cloudSync?.enabled) {
       try {
         S.cloudBackups = (await api('/api/cloud-sync/backups')).backups;
       } catch {
         /* the card still offers the list */
       }
+      if (S.cloudBackups && !S.cloudBackups.length) S.cloudSetupOpen = S.cloudSetupLast = true;
     }
     redrawCloudSync();
+    if (S.cloudSetupOpen) $('#cs-pass')?.focus();
     load({ force: true });
   };
   S.runnerLink.timer = setTimeout(tick, 1500);
@@ -2167,13 +2250,17 @@ function stopRunnerLink(tell = true) {
 }
 
 function cloudSetupForm(c) {
+  // With copies from another computer already there, it's that computer's passphrase you need.
+  const from = S.cloudBackups?.find((b) => b.device)?.device;
   return `<form class="cloud-form" data-form="cloud-on">
+    ${S.cloudSetupLast ? '<p class="small"><b>Last step: choose a passphrase.</b> It encrypts your copies on this computer before they go up.</p>' : ''}
     <div class="form-row">
       <div class="field"><label for="cs-pass">Passphrase</label><input class="input" id="cs-pass" name="passphrase" type="password" autocomplete="new-password" minlength="${c.min_passphrase}" maxlength="1024" required></div>
       <div class="field"><label for="cs-pass2">Passphrase again</label><input class="input" id="cs-pass2" name="confirm" type="password" autocomplete="new-password" required></div>
     </div>
     <div class="field"><label for="cs-device">Name for this computer</label><input class="input" id="cs-device" name="device" maxlength="80" value="${esc(c.device)}"></div>
-    <p class="fine">At least ${c.min_passphrase} characters. Use the same passphrase on your other computers. Meridian can’t recover it, and without it the copies in the cloud can’t be opened, so keep it somewhere safe.</p>
+    <p class="fine">${from ? `Use the passphrase you chose on <b>${esc(from)}</b>, so your computers share one set of copies.` : `At least ${c.min_passphrase} characters. Use the same passphrase on your other computers.`} Meridian can’t recover it, and without it the copies in the cloud can’t be opened, so keep it somewhere safe.</p>
+    <label class="switch" data-mismatch hidden><span><span class="switch-label">Start over with this passphrase</span><span class="faint small">Only if you’ve lost the old one. Copies made with the old one stay in the runner but won’t open with this one, so use this one on your other computers from now on.</span></span><input type="checkbox" name="new_passphrase"></label>
     <div class="form-actions"><button class="btn primary" type="submit">${ICON.shield}Turn on and back up</button><button class="btn ghost" type="button" data-action="cloud-setup-cancel">Cancel</button></div>
     <div class="error-text" data-error></div>
   </form>`;
@@ -2215,6 +2302,15 @@ function cloudRestoreForm(b) {
 function redrawCloudSync() {
   const el = $('#cloud-sync');
   if (el && S.data) el.outerHTML = cloudSyncCard(S.data);
+  // The status bar says the same as the card, without waiting for the next refresh.
+  const c = S.cloudSync;
+  if (S.data && c && !S.data.demo) {
+    S.data.cloud_sync = !c.enabled ? { enabled: false } : {
+      enabled: true, busy: c.busy, pending: c.pending, last_upload_at: c.last_upload_at, next_at: c.next_at,
+      error: c.last_error ? { retrying: c.retrying, needs_you: !c.retrying, signin: REFUSED_KEY.test(c.last_error), alerted: c.alerted } : null,
+    };
+    updateStatus();
+  }
 }
 
 async function loadCloudSync({ force = false } = {}) {
@@ -3612,12 +3708,20 @@ const FORMS = {
   async 'runner-link'(fd) {
     await runnerLink(fd.runner);
   },
-  async 'cloud-on'(fd) {
+  async 'cloud-on'(fd, form) {
     if (fd.passphrase !== fd.confirm) throw new Error('The two passphrases don’t match.');
-    const r = await api('/api/cloud-sync/enable', { method: 'POST', body: { passphrase: fd.passphrase, device: fd.device } });
+    let r;
+    try {
+      r = await api('/api/cloud-sync/enable', { method: 'POST', body: { passphrase: fd.passphrase, device: fd.device, new_passphrase: fd.new_passphrase === 'on' } });
+    } catch (err) {
+      // The copies already there use another passphrase: offer to start over, rather than quietly splitting your computers.
+      const over = form.querySelector('[data-mismatch]');
+      if (over && /^This passphrase doesn’t open/.test(err.message)) over.hidden = false;
+      throw err;
+    }
     S.cloudSync = r;
     S.cloudSyncAt = Date.now();
-    S.cloudSetupOpen = false;
+    S.cloudSetupOpen = S.cloudSetupLast = false;
     if (S.cloudBackups) S.cloudBackups = null; // the list is out of date now
     toast(r.last_error ? 'Cloud sync is on, but the first copy didn’t upload. The card says why.' : 'Cloud sync is on, and the first copy is in your Cloud Runner', Boolean(r.last_error));
     redrawCloudSync();
@@ -3640,6 +3744,7 @@ const FORMS = {
     clearTimeout(S.timer);
     S.user = null;
     S.data = null;
+    writeStore(LAST_USER, null); // the account is gone, so the sign-in page doesn't greet it
     location.replace(r.setup_code ? `/?setup=${encodeURIComponent(r.setup_code)}` : '/');
   },
   async 'follow-up'(fd, form) {
@@ -4009,7 +4114,7 @@ const ACTIONS = {
     $('#cs-pass')?.focus();
   },
   'cloud-setup-cancel'() {
-    S.cloudSetupOpen = false;
+    S.cloudSetupOpen = S.cloudSetupLast = false;
     redrawCloudSync();
   },
   async 'cloud-upload'(el) {
@@ -4205,6 +4310,11 @@ const ACTIONS = {
   },
   'auth-back'() {
     showAuth('login');
+  },
+  'auth-other-user'() {
+    writeStore(LAST_USER, null);
+    S.auth = { ...S.auth, message: '' };
+    renderAuth();
   },
   async 'google-signin'() {
     const remember = Boolean($('#f-remember')?.checked);
@@ -4595,6 +4705,24 @@ async function onChange(e) {
   const el = e.target;
   const act = el.dataset.actionChange;
   if (act === 'toggle-demo') return toggleDemo();
+  if (act === 'cloud-stats') {
+    el.disabled = true;
+    try {
+      const r = await api('/api/cloud-stats', { method: 'POST', body: { enabled: el.checked } });
+      S.cloudSync = r;
+      S.cloudSyncAt = Date.now();
+      const s = r.stats ?? {};
+      toast(!s.enabled
+        ? r.removed === false ? 'Usage stats are off. Your runner couldn’t remove what it already shows; remove it on its Overview page.'
+          : r.removed ? 'Usage stats are off, and your runner no longer shows this computer’s' : 'Usage stats are off'
+        : s.state === 'ok' ? 'Your runner’s Overview page shows this computer’s usage stats' : s.last_error ?? 'Usage stats are on', Boolean(s.enabled && s.state && s.state !== 'ok'));
+    } catch (err) {
+      el.checked = !el.checked;
+      toast(err.message, true);
+    }
+    redrawCloudSync();
+    return;
+  }
   if (act === 'pick-thread') {
     if (el.value) openThread(el.value).catch((err) => toast(err.message, true));
     return;
@@ -4913,6 +5041,7 @@ async function boot() {
   }
   if (!st.user) return showAuth();
   S.user = st.user;
+  writeStore(LAST_USER, st.user.username ?? null); // the next sign-in only asks for the password
   if (location.search) history.replaceState(null, '', location.pathname + location.hash);
   renderShell();
   updateChrome();

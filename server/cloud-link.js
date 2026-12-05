@@ -17,7 +17,8 @@ import { db, tx, addEvent, setRaw } from './db.js';
 import { encrypt, randomToken, secretHint, sha256 } from './crypto.js';
 import { readFeed } from './adapters/cloud-runner.js';
 import { adapters } from './adapters/index.js';
-import { defaultDevice } from './cloud-sync.js';
+import { backUpNow, cloudSyncBrief, defaultDevice } from './cloud-sync.js';
+import { retryStatsSoon, sendStats } from './cloud-stats.js';
 import { syncIntegration } from './sync.js';
 import { callbackPage } from './google-auth.js';
 import { HttpError, nowIso } from './util.js';
@@ -132,6 +133,11 @@ export async function finishRunnerLink({ state, code, error }) {
   }
   const saved = saveConnection(secret);
   Object.assign(f, { status: 'done', integrationId: saved.id, added: saved.added });
+  // With the new key, cloud sync picks up where it stopped (a revoked key, say), and the runner's page shows this
+  // computer's stats straight away. Both record their own problems.
+  if (cloudSyncBrief().enabled) backUpNow().catch(() => {});
+  retryStatsSoon();
+  sendStats({ force: true }).catch(() => {});
   return { ok: true, message: 'Meridian is connected to your Cloud Runner. You can close this tab and return to Meridian.' };
 }
 

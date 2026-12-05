@@ -21,8 +21,9 @@ import { checkFor } from './checks.js';
 import { clearRatings, forgetRatings, rateTask, rateable, ratingsFor } from './ratings.js';
 import { searchEverything } from './search.js';
 import { makeBackup, restoreBackup } from './backup.js';
-import { backUpNow, cloudSyncView, deleteCloudBackups, disableCloudSync, enableCloudSync, keepThroughRestore, listCloudBackups, restoreFromCloud } from './cloud-sync.js';
+import { backUpNow, cloudSyncBrief, cloudSyncView, deleteCloudBackups, disableCloudSync, enableCloudSync, keepThroughRestore, listCloudBackups, restoreFromCloud } from './cloud-sync.js';
 import { cancelRunnerLink, pollRunnerLink, startRunnerLink } from './cloud-link.js';
+import { cloudStatsView, sendStats, setCloudStats } from './cloud-stats.js';
 import { listProjects, resumeSession } from './projects.js';
 import { CATEGORIES, classify, routeTask } from './router.js';
 import { buildStats } from './stats.js';
@@ -109,7 +110,7 @@ function issueIngestToken(id) {
 }
 
 export function apiRoutes(app) {
-  app.get('/api/state', (req, res) => res.json(buildState()));
+  app.get('/api/state', (req, res) => res.json({ ...buildState(), cloud_sync: cloudSyncBrief() }));
   app.get('/api/demo', (req, res) => res.json(demoState()));
   app.get('/api/stats', (req, res) => res.json(buildStats()));
   app.get('/api/demo/stats', (req, res) => res.json(demoStats()));
@@ -414,21 +415,39 @@ export function apiRoutes(app) {
   });
 
   // ── Cloud sync (cloud-sync.js): an encrypted copy of your data in your Cloud Runner ──
-  app.get('/api/cloud-sync', (req, res) => res.json(cloudSyncView()));
-  app.post('/api/cloud-sync/enable', async (req, res) => res.json(await enableCloudSync({ passphrase: req.body?.passphrase, device: req.body?.device })));
-  app.post('/api/cloud-sync/disable', (req, res) => res.json(disableCloudSync()));
+  // The card also shows usage stats on the runner's page (cloud-stats.js), so every answer carries both.
+  const syncView = () => ({ ...cloudSyncView(), stats: cloudStatsView() });
+  app.get('/api/cloud-sync', (req, res) => res.json(syncView()));
+  app.post('/api/cloud-sync/enable', async (req, res) => {
+    await enableCloudSync({ passphrase: req.body?.passphrase, device: req.body?.device, newPassphrase: req.body?.new_passphrase === true });
+    res.json(syncView());
+  });
+  app.post('/api/cloud-sync/disable', (req, res) => {
+    disableCloudSync();
+    res.json(syncView());
+  });
   app.post('/api/cloud-sync/upload', async (req, res) => {
     await backUpNow({ force: true });
-    res.json(cloudSyncView());
+    res.json(syncView());
   });
   app.get('/api/cloud-sync/backups', async (req, res) => res.json({ backups: await listCloudBackups() }));
-  app.post('/api/cloud-sync/delete', async (req, res) => res.json({ ...(await deleteCloudBackups()), ...cloudSyncView() }));
+  app.post('/api/cloud-sync/delete', async (req, res) => res.json({ ...(await deleteCloudBackups()), ...syncView() }));
   app.post('/api/cloud-sync/restore', async (req, res) => {
     const { password, id, passphrase, keep_syncing } = req.body ?? {};
     await checkPassword(req.user.id, password);
     const counts = await restoreFromCloud({ id, passphrase, keepSyncing: keep_syncing !== false });
     afterRestore();
-    res.json({ ok: true, ...counts, cloud_sync: cloudSyncView() });
+    res.json({ ok: true, ...counts, cloud_sync: syncView() });
+  });
+  // Usage stats on the runner's page: on or off, and send them now.
+  app.post('/api/cloud-stats', async (req, res) => {
+    if (typeof req.body?.enabled !== 'boolean') throw new HttpError(400, 'Say whether to send usage stats: enabled true or false.');
+    const { removed } = await setCloudStats(req.body.enabled);
+    res.json({ ...syncView(), removed });
+  });
+  app.post('/api/cloud-stats/send', async (req, res) => {
+    await sendStats({ force: true });
+    res.json(syncView());
   });
 
   // ── Tasks ──

@@ -155,6 +155,9 @@ if (handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
   let quitting = false;
   let busyCount = () => 0;
   let desktopSettings = () => ({});
+  // With cloud sync on, a last copy goes up before the app quits or installs an update (server/cloud-sync.js).
+  let backUpBeforeExit = async () => 'off';
+  let exitBackupDone = false;
   // Started by Windows at sign-in: stay in the tray until opened.
   const startHidden = process.argv.includes('--hidden');
 
@@ -262,6 +265,7 @@ if (handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
     const { getSettings } = await import('../server/db.js');
     const { runningCount } = await import('../server/runner.js');
     const { teamRunningCount } = await import('../server/team.js');
+    ({ backUpBeforeExit } = await import('../server/cloud-sync.js'));
     busyCount = () => runningCount() + teamRunningCount();
     desktopSettings = () => getSettings().desktop ?? {};
 
@@ -377,6 +381,9 @@ if (handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
       if (!app.isPackaged) throw new Error('Updates install only in the installed app, not when running from source.');
       const resolved = path.resolve(String(file));
       if (path.dirname(resolved) !== path.resolve(UPDATE_DIR) || !/\.exe$/i.test(resolved) || !fs.existsSync(resolved)) throw new Error('The downloaded installer is missing. Try again.');
+      // Anything changed since the last cloud copy goes up before the installer takes over (at most 10 seconds).
+      await backUpBeforeExit({ ms: 10_000 });
+      exitBackupDone = true;
       spawn(resolved, ['/S', '--updated', '--force-run'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
       // Give the page time to show that the app is restarting, then get out of the installer's way.
       setTimeout(() => {
@@ -430,9 +437,18 @@ if (handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => {
     if (!tray) app.quit();
   });
-  app.on('before-quit', () => {
+  app.on('before-quit', (event) => {
     quitting = true;
     removeTray();
+    // With cloud sync on and something changed since the last copy, that copy goes up first (a few seconds at most),
+    // with the window already gone; then the app quits for real.
+    if (!exitBackupDone) {
+      exitBackupDone = true;
+      event.preventDefault();
+      if (win && !win.isDestroyed()) win.hide();
+      backUpBeforeExit({ ms: 6000 }).catch(() => {}).finally(() => app.quit());
+      return;
+    }
     server?.close();
   });
   app.on('will-quit', () => globalShortcut.unregisterAll());

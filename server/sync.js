@@ -12,6 +12,7 @@ import { AdapterError, addDays, nowIso, startOfUtcDay, startOfUtcMonth, utcDay }
 import { stillBlocked } from './blocked.js';
 import { parseTask, upsertTask } from './ingest.js';
 import { maybeCloudSync } from './cloud-sync.js';
+import { maybeSendStats } from './cloud-stats.js';
 
 /**
  * Tasks an API tool reports in its own feed (the Cloud Runner's jobs) are saved like tasks your scripts report. The
@@ -168,6 +169,11 @@ async function tick() {
     maybeCloudSync(); // runs on its own; failures are recorded and alerted there
   } catch (err) {
     console.error('[acc] cloud sync:', err);
+  }
+  try {
+    maybeSendStats(); // usage stats on the runner's page; runs on its own, never alerts
+  } catch (err) {
+    console.error('[acc] cloud stats:', err);
   }
   await maybeRefreshSummary();
   pruneSessions();

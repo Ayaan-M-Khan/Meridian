@@ -8,7 +8,11 @@ import { startScheduler } from './sync.js';
 import { recoverRuns } from './runner.js';
 import { bridgeHandler, setBridgeBase } from './engines.js';
 import { runnerLinkCallback } from './cloud-link.js';
+import { noteChange } from './cloud-sync.js';
 import { HttpError } from './util.js';
+
+/** Requests that change nothing a backup holds: signing in, cloud sync itself, and waiting on a sign-in. */
+const NOT_A_CHANGE = /^\/(auth|cloud-sync|cloud-stats|cloud-runner|desktop)(\/|$)|\/(poll|cancel)$/;
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -69,6 +73,15 @@ function createApp({ loopbackOnly = true } = {}) {
   // Your runner sends the browser back here after you allow Meridian (cloud-link.js); the one-time state is the check.
   app.get('/api/cloud-runner/link/callback', runnerLinkCallback);
   app.use('/api', requireAuth);
+  // Something you changed here goes to the cloud a couple of minutes later, with cloud sync on (cloud-sync.js).
+  app.use('/api', (req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD' && !NOT_A_CHANGE.test(req.path)) {
+      res.on('finish', () => {
+        if (res.statusCode < 400) noteChange();
+      });
+    }
+    next();
+  });
   securityRoutes(app);
   apiRoutes(app);
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));

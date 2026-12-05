@@ -33,7 +33,7 @@ One dashboard for your AI tools: what's running, what's next, what you've spent,
 - **Projects:** every folder your AI apps worked in, with their sessions. **Resume** opens one again in its own app, right where it left off.
 - **Automations and saved prompts:** prompts that run on a schedule, once at a time you pick, or whenever you start them. Background tasks show live progress and an estimated finish.
 - **The map:** your command center in the middle, your AI tools around it, and the routes your work takes.
-- **Cloud Runner and cloud sync:** follow Gemini jobs that run in your own Google AI Studio app while your computer is off, and keep an encrypted copy of your data there for your other computers.
+- **Cloud Runner and cloud sync:** follow Gemini jobs that run in your own Google AI Studio app while your computer is off, and keep an encrypted copy of your data there for your other computers, backed up a couple of minutes after you change something. Sign in to the runner from anywhere to see an Overview of each computer's usage.
 - **A workbench that feels like a code editor:** tabs, an explorer, a status bar, a command palette (Ctrl+P) and a chat side panel (Ctrl+L).
 - **Private by design:** everything stays on your computer, with no tracking. You get two-step verification, Sign in with Google, retention controls and one-click export or erase.
 - **Updates itself:** it checks for new versions and installs them in place, keeping your data.
@@ -324,24 +324,38 @@ Automations and background tasks run while Meridian is open. For work that shoul
 - **Connecting it, by signing in:** in Meridian, **Settings → Cloud sync**, enter your runner's address (as your browser shows it, like `your-runner.ai.studio`) and choose **Sign in with Google**. Your browser opens the runner; sign in there with Google and click **Allow**. The runner sends the browser back to Meridian's own address (127.0.0.1) with a one-time code, and Meridian swaps the code for an access key directly with the runner, proving with a secret only it holds (PKCE) that it started the sign-in. You never see or copy the key, and the runner lists it under **Connect Meridian**, labelled with the computer's name, where you can revoke it. The runner only sends codes to this computer's own address, and a code works once, within five minutes. Signing in again (when a key was revoked, say) gives the same connection a new key.
 - **Connecting it with an access key:** in the runner, open **Connect Meridian** and create an access key (shown once; the runner keeps only a scrambled copy). In Meridian, **Connect a tool → Cloud Runner (AI Studio)** and paste the feed URL, a space, then the key.
 - **What you see here:** its jobs on Tasks (status, result and errors), with an alert when one fails, the map and Usage & Costs (Gemini's token counts per day and model), at each sync of API tools. The first sync brings in earlier jobs quietly, without an alert for each.
-- **What's shared:** Meridian sends the runner only the access key over HTTPS (and, when you sign in, the one-time code and this computer's name), and only reads. It can't start, stop or change jobs there. Revoke the key in the runner to cut Meridian off. With cloud sync on (below), it also sends encrypted copies of your data.
+- **Its Overview page:** signing in to the runner opens on an Overview of Meridian on each of your computers: tokens, requests and AI runs this month, tokens per day for 30 days, how each AI is doing, what you ask for, your AI apps' connection status, whether backups are working, and the runner's own cloud jobs. See [Usage stats on the runner](#usage-stats-on-the-runner).
+- **What's shared:** Meridian sends the runner only the access key over HTTPS (and, when you sign in, the one-time code and this computer's name), and only reads. It can't start, stop or change jobs there. Revoke the key in the runner to cut Meridian off. With cloud sync on (below), it also sends encrypted copies of your data, and with usage stats on, a summary of counts for the Overview page.
 
 ### Cloud sync
 
 **Settings → Cloud sync** keeps an encrypted copy of your data in the runner, so another computer can pick up where this one left off:
 
 - **What's in a copy:** what a backup file holds: tools, tasks and their results, conversations, alerts, automations and settings. Never your password, API keys or ingest tokens.
-- **Encrypted here:** each copy is compressed and encrypted on this computer with AES-256-GCM, using a key made from your passphrase with scrypt. The passphrase never leaves this computer and isn't stored; Meridian keeps the key made from it, encrypted like your API keys. The runner stores data it can't read, in your own Google Cloud project, and keeps the newest five copies.
+- **Encrypted here:** each copy is compressed and encrypted on this computer with AES-256-GCM, using a key made from your passphrase with scrypt. The passphrase never leaves this computer and isn't stored; Meridian keeps the key made from it, encrypted like your API keys. The runner stores data it can't read, in your own Google Cloud project, and keeps the newest five copies plus one a day for the week before.
 - **While Meridian is closed:** nothing runs once its window closes, so backups wait. With cloud sync on, the card offers **Keep running in the tray** (and starting at sign-in), so copies keep going up.
-- **Turning it on:** connect the Cloud Runner first (signing in is enough, see above), then choose a passphrase (at least 10 characters). It uses the connection's access key, so there's nothing else to paste. The first copy goes up straight away; after that Meridian checks once an hour and uploads a new copy only when something changed. **Back up now** uploads one at any time.
-- **On another computer:** install Meridian and create its account; the welcome screen links to **Bring it here from your Cloud Runner**. In **Settings → Cloud sync**, enter your runner's address, choose **Sign in with Google** and click **Allow** in the browser. Meridian connects and lists the copies; pick one, and enter its passphrase and your Meridian password. The restore keeps that computer's Cloud Runner connection, and turns on cloud sync with the same passphrase unless you untick it.
-- **Forgot the passphrase?** It can't be recovered, and nobody can open the copies without it. Turn cloud sync off and on again with a new passphrase; new copies use it.
+- **Turning it on:** connect the Cloud Runner first (signing in is enough, see above), then choose a passphrase (at least 10 characters). It uses the connection's access key, so there's nothing else to paste. The first copy goes up straight away. **Back up now** uploads one at any time.
+- **When copies go up:** a couple of minutes after you change something (once you stop, so a burst of changes goes up as one copy, and never more often than every five minutes), once an hour if anything else changed, and a last copy when Meridian quits or installs an update, if something changed since the last one. Nothing goes up when nothing changed.
+- **Where it stands:** the status bar says when the last copy went up, or when your changes will; click it to open the card.
+- **When the runner can't be reached** or is busy, Meridian tries again after 5, 15, 30 and 60 minutes, and the card says when. It only raises an alert once that has lasted an hour. A problem that needs you, such as a revoked key, alerts at once; **Sign in with Google again** on the card fixes that one.
+- **One passphrase for all your computers:** turning cloud sync on checks your passphrase against the newest copy already in the runner and tells you if it doesn't open it, so your computers don't end up with copies that need different passphrases.
+- **On another computer:** install Meridian and create its account; the welcome screen links to **Bring it here from your Cloud Runner**. In **Settings → Cloud sync**, enter your runner's address, choose **Sign in with Google** and click **Allow** in the browser. Meridian connects and lists the copies (or, if there are none yet, asks for a passphrase straight away); pick one, and enter its passphrase and your Meridian password. The restore keeps that computer's Cloud Runner connection, and turns on cloud sync with the same passphrase unless you untick it.
+- **Forgot the passphrase?** It can't be recovered, and nobody can open the copies without it. Turn cloud sync on with a new passphrase and tick **Start over with this passphrase**; new copies use it, so use it on your other computers too.
 - **Deleting copies:** **Copies in the cloud → Delete all** in Meridian, or **Meridian backups** in the runner. Turning cloud sync off stops uploads and forgets the key; copies already in the cloud stay until you delete them. A file restore keeps the Cloud Runner connection while cloud sync is on, so syncing carries on.
 - **Cost:** the runner stores copies in Firestore in your own Google Cloud project. With billing off there, Google can't charge for it; if storage ever ran past the free quota, uploads would fail with a message rather than cost anything.
 
+### Usage stats on the runner
+
+With a Cloud Runner connected, Meridian sends a small summary for the runner's **Overview** page, so you can see how Meridian on each computer is doing from any browser:
+
+- **What's in it:** counts and dates only: tokens and requests this month by AI app, tokens per day for 30 days, AI runs and how they went, how each AI is doing (runs, success rate, typical time, your ratings), the kinds of things you asked for and which AI answered, each AI app's connection status, and whether cloud sync is backing up, under this computer's name.
+- **What's never in it:** prompts, answers, task, project or folder names, files or keys. An AI app is named by the app itself, not by what you called the connection. The runner checks every field against a fixed list and drops anything else.
+- **When:** it's checked every 10 minutes and goes up when something changed, and every 20 minutes otherwise while Meridian runs, so the Overview shows when each computer last checked in.
+- **Turning it off:** **Settings → Cloud sync → Show this computer's usage stats there**. Turning it off also asks the runner to remove this computer's stats; you can remove any computer's stats on the Overview page too.
+
 ## Sign-in & security
 
-The sign-in page asks for your username and password, or offers **Continue with Google** once you've linked a Google account. **Sign-in & security** in the icon bar has the rest:
+The sign-in page asks for your username and password, or offers **Continue with Google** once you've linked a Google account. After the first time it greets you by name, so you only type your password (**Not you?** shows the username box again). **Sign-in & security** in the icon bar has the rest:
 
 - **Password.** Change it there (everyone else signed in is signed out). New passwords need 12+ characters, can't be a common password, and can't contain your username. A strength bar and rule ticks show as you type.
 - **Two-step verification.**
@@ -376,7 +390,7 @@ Meridian keeps everything in one folder on your computer. There's no analytics, 
 - **Where data goes:**
   - To the AI you use, under your own account with that company, only when you chat, run a task or an automation, or the AI writes the summary. Ask all sends the same request to every connected AI.
   - To the usage APIs you connected with a key.
-  - To your Cloud Runner, if you connect it: its access key and, with cloud sync on, encrypted copies of your data that only your passphrase opens.
+  - To your Cloud Runner, if you connect it: its access key; with cloud sync on, encrypted copies of your data that only your passphrase opens; and with usage stats on, a summary of counts for its Overview page, never prompts, answers, names or keys.
   - To GitHub for the update check.
   - Nowhere else.
 - **Controls:**
@@ -501,7 +515,8 @@ Add a module in `server/adapters/` and list it in `server/adapters/index.js`. Th
 - `server/adapters/cloud-runner.js`: the Cloud Runner connection: reads your AI Studio runner's feed (jobs and daily tokens) with the access key you created there.
 - `server/projects.js`: Projects: sessions and folder tasks grouped by folder, and Resume, which opens a session in its own app and folder with that app's resume command.
 - `server/cloud-link.js`: connecting the Cloud Runner by signing in: opens the runner's /connect page, takes the browser back on this app's own address, and swaps the one-time code for an access key with PKCE.
-- `server/cloud-sync.js`: cloud sync: encrypts a backup with a key made from your passphrase (scrypt, AES-256-GCM), uploads it to the runner's backup storage next to its feed once an hour when something changed, and lists and restores copies.
+- `server/cloud-sync.js`: cloud sync: encrypts a backup with a key made from your passphrase (scrypt, AES-256-GCM), uploads it to the runner's backup storage next to its feed a couple of minutes after you change something, hourly otherwise and before the app quits, tries again after failures that may pass, and lists and restores copies.
+- `server/cloud-stats.js`: usage stats for the runner's Overview page: a summary of counts and Meridian's own labels, sent with the Cloud Runner connection's key when it changes.
 - `server/local/cli.js`: finds and runs those apps without a shell (npm's `.cmd` launchers are unwrapped), and opens sign-in and install windows.
 - `server/local/logs.js`: readers for their session logs. Each file is parsed once and cached until it changes.
 - `server/local/mcp-bridge.cjs`: the MCP server a CLI starts to reach the app's functions during a run.
