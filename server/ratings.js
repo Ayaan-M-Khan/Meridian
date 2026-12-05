@@ -18,6 +18,7 @@ export const WINDOW_DAYS = 90;
 export const PARTS = {
   result: { label: 'result' },
   answer: { label: 'answer' },
+  combined: { label: 'combined answer' },
   planner: { label: 'plan', kind: 'planning' },
   builder: { label: 'work' },
   reviewer: { label: 'review', kind: 'review' },
@@ -45,7 +46,7 @@ const parse = (s) => {
 
 /**
  * The parts of a task you can rate, and the AI that did each: [{ part, engine }]. An assistant task's result; each
- * answer in Ask all; in an AI team, each AI's plan, work, review and diagnosis. Only finished work Meridian ran, and only
+ * answer in Ask all and the answer that combines them; in an AI team, each AI's plan, work, review and diagnosis. Only finished work Meridian ran, and only
  * steps that finished in this task (not ones kept from an earlier attempt, which are rated there).
  */
 export function rateable(t) {
@@ -54,7 +55,11 @@ export function rateable(t) {
   const d = parse(t.detail);
   if (!Array.isArray(d?.stages)) return [];
   if (d.mode === 'compare') {
-    return d.stages.filter((s) => String(s.key).startsWith('answer-') && s.status === 'done' && s.engine).map((s) => ({ part: 'answer', engine: s.engine }));
+    const out = d.stages.filter((s) => String(s.key).startsWith('answer-') && s.status === 'done' && s.engine).map((s) => ({ part: 'answer', engine: s.engine }));
+    // The answer that combines them is the task's result, written by one AI.
+    const merge = d.stages.find((s) => s.key === 'merge' && s.status === 'done' && s.engine);
+    if (merge && t.status === 'completed') out.push({ part: 'combined', engine: merge.engine });
+    return out;
   }
   const out = [];
   for (const s of d.stages) {
@@ -128,6 +133,13 @@ export function saveReplyRating(threadId, turn, { engine, category, value, reaso
 export function replyRatings(threadId) {
   return Object.fromEntries(db.prepare('SELECT turn, value, reason FROM ratings WHERE thread_id = ? AND turn IS NOT NULL').all(Number(threadId))
     .map((r) => [r.turn, { value: r.value, reason: r.reason }]));
+}
+
+/** Removes one rating, by its id. Returns whether there was one. */
+export function removeRating(id) {
+  const n = Number(db.prepare('DELETE FROM ratings WHERE id = ?').run(Number(id)).changes);
+  forgetRatings();
+  return n > 0;
 }
 
 /** Clears every rating. Automatic goes back to choosing on strength, limits and reliability alone. */

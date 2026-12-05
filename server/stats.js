@@ -24,6 +24,44 @@ const KIND_LABEL = { ...CATEGORIES, review: 'Reviewing' };
  * What your ratings taught Automatic: for each kind of work, how far it leans toward or away from each AI you rated
  * (up to 10%), the reason you gave most often for each AI's Not good, and your latest ratings.
  */
+const RATING_ROWS = `SELECT r.id, r.at, r.part, r.engine, r.category, r.value, r.reason, r.task_id, r.thread_id, t.name AS task_name, a.title AS thread_title
+  FROM ratings r LEFT JOIN tasks t ON t.id = r.task_id LEFT JOIN assistant_threads a ON a.id = r.thread_id`;
+
+/** One rating as the interface shows it: who, what, the kind of work, the reason, and what it rated. */
+const ratingRow = (r) => ({
+  id: r.id, at: r.at, part: r.part, part_label: PARTS[r.part]?.label ?? r.part, engine: r.engine, engine_label: ENGINE_LABEL(r.engine), vendor: ENGINE_VENDOR(r.engine),
+  kind: KIND_LABEL[r.category] ?? r.category, value: r.value, reason: r.reason, reason_label: r.reason ? REASONS[r.reason] ?? r.reason : null,
+  task_id: r.task_id, thread_id: r.thread_id, title: r.task_name ?? r.thread_title ?? null,
+});
+
+const ENGINE_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+/**
+ * Your ratings, newest first, a page at a time; for one AI when `engine` is given, with how they lean it for each kind of
+ * work (last 90 days) and its totals.
+ */
+export function listRatings({ engine = null, offset = 0, limit = 50 } = {}) {
+  const one = typeof engine === 'string' && ENGINE_ID.test(engine) ? engine : null;
+  const off = Math.max(0, Math.min(100_000, Math.trunc(Number(offset)) || 0));
+  const lim = Math.max(1, Math.min(100, Math.trunc(Number(limit)) || 50));
+  const where = one ? 'WHERE r.engine = ?' : '';
+  const args = one ? [one] : [];
+  const rows = db.prepare(`${RATING_ROWS} ${where} ORDER BY r.at DESC, r.id DESC LIMIT ? OFFSET ?`).all(...args, lim, off).map(ratingRow);
+  const total = db.prepare(`SELECT COUNT(*) AS n, SUM(value > 0) AS up, SUM(value < 0) AS down FROM ratings r ${where}`).get(...args);
+  const out = { rows, total: total.n, up: total.up ?? 0, down: total.down ?? 0, offset: off, limit: lim };
+  if (one) {
+    out.engine = { id: one, label: ENGINE_LABEL(one), vendor: ENGINE_VENDOR(one) };
+    out.kinds = db.prepare('SELECT category, SUM(value > 0) AS up, SUM(value < 0) AS down FROM ratings WHERE engine = ? AND at >= ? GROUP BY category').all(one, windowStart())
+      .map((r) => ({ kind: r.category, label: KIND_LABEL[r.category] ?? r.category, up: r.up, down: r.down, lean_pct: Math.round(100 * RATING_WEIGHT * leanOf(r.up, r.down)) }))
+      .sort((a, b) => b.up + b.down - (a.up + a.down));
+    out.reasons = db.prepare('SELECT reason, COUNT(*) AS n FROM ratings WHERE engine = ? AND value < 0 AND reason IS NOT NULL GROUP BY reason ORDER BY n DESC').all(one)
+      .map((r) => ({ reason: r.reason, label: REASONS[r.reason] ?? r.reason, n: r.n }));
+    out.window_days = WINDOW_DAYS;
+    out.steer = getSettings().ratings_steer !== false;
+  }
+  return out;
+}
+
 export function ratingsCard() {
   const since = windowStart();
   const rows = db.prepare('SELECT engine, category, SUM(value > 0) AS up, SUM(value < 0) AS down FROM ratings WHERE at >= ? GROUP BY engine, category').all(since);
@@ -43,13 +81,7 @@ export function ratingsCard() {
   for (const r of db.prepare('SELECT engine, reason, COUNT(*) AS n FROM ratings WHERE at >= ? AND value < 0 AND reason IS NOT NULL GROUP BY engine, reason ORDER BY n DESC, MAX(at) DESC').all(since)) {
     if (!complaints.some((c) => c.id === r.engine)) complaints.push({ id: r.engine, label: ENGINE_LABEL(r.engine), vendor: ENGINE_VENDOR(r.engine), reason: r.reason, reason_label: REASONS[r.reason] ?? r.reason, n: r.n });
   }
-  const recent = db.prepare(`SELECT r.at, r.part, r.engine, r.category, r.value, r.reason, r.task_id, r.thread_id, t.name AS task_name, a.title AS thread_title
-    FROM ratings r LEFT JOIN tasks t ON t.id = r.task_id LEFT JOIN assistant_threads a ON a.id = r.thread_id ORDER BY r.at DESC, r.id DESC LIMIT 8`).all()
-    .map((r) => ({
-      at: r.at, part: r.part, part_label: PARTS[r.part]?.label ?? r.part, engine: r.engine, engine_label: ENGINE_LABEL(r.engine), vendor: ENGINE_VENDOR(r.engine),
-      kind: KIND_LABEL[r.category] ?? r.category, value: r.value, reason: r.reason, reason_label: r.reason ? REASONS[r.reason] ?? r.reason : null,
-      task_id: r.task_id, thread_id: r.thread_id, title: r.task_name ?? r.thread_title ?? null,
-    }));
+  const recent = db.prepare(`${RATING_ROWS} ORDER BY r.at DESC, r.id DESC LIMIT 8`).all().map(ratingRow);
   return {
     steer: getSettings().ratings_steer !== false,
     window_days: WINDOW_DAYS,

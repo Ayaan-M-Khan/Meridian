@@ -18,7 +18,7 @@ import { openConsole, forgetResolved } from './local/cli.js';
 import { createThread, deleteThread, listThreads, rateReply, renameThread, sendMessage, stopThread, threadView } from './assistant.js';
 import { ROLES, answerCheck, cleanFolder, lineupView, startTeamTask, teamRunningCount } from './team.js';
 import { checkFor } from './checks.js';
-import { clearRatings, forgetRatings, rateTask, rateable, ratingsFor } from './ratings.js';
+import { clearRatings, forgetRatings, rateTask, rateable, ratingsFor, removeRating } from './ratings.js';
 import { searchEverything } from './search.js';
 import { makeBackup, restoreBackup } from './backup.js';
 import { backUpNow, cloudSyncBrief, cloudSyncView, deleteCloudBackups, disableCloudSync, enableCloudSync, keepThroughRestore, listCloudBackups, restoreFromCloud } from './cloud-sync.js';
@@ -26,7 +26,7 @@ import { cancelRunnerLink, pollRunnerLink, startRunnerLink } from './cloud-link.
 import { cloudStatsView, sendStats, setCloudStats } from './cloud-stats.js';
 import { listProjects, resumeSession } from './projects.js';
 import { CATEGORIES, classify, routeTask } from './router.js';
-import { buildStats } from './stats.js';
+import { buildStats, listRatings } from './stats.js';
 import { createAutomation, deleteAutomation, listAutomations, resumeAutomations, runAutomation, updateAutomation } from './automations.js';
 import { checkForUpdate, installUpdate, updateView } from './updates.js';
 import { APP_VERSION } from './version.js';
@@ -474,6 +474,16 @@ export function apiRoutes(app) {
   });
   /** Clears every rating you've given (Statistics). Automatic goes back to choosing without them. */
   app.delete('/api/ratings', (req, res) => res.json({ ok: true, cleared: clearRatings() }));
+  app.get('/api/ratings', (req, res) => {
+    const engine = req.query.engine ?? null;
+    if (engine != null && (typeof engine !== 'string' || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(engine))) throw new HttpError(400, 'That isn’t one of your AIs.');
+    res.json(listRatings({ engine, offset: req.query.offset, limit: req.query.limit }));
+  });
+  app.delete('/api/ratings/:id', (req, res) => {
+    if (!/^\d{1,12}$/.test(req.params.id)) throw new HttpError(400, 'That isn’t a rating.');
+    if (!removeRating(req.params.id)) throw new HttpError(404, 'That rating was already removed.');
+    res.json({ ok: true });
+  });
   /** Search inside results, AI team and Ask all outputs, conversations, changed files and automations (search.js). */
   app.get('/api/search', (req, res) => {
     res.json(searchEverything(typeof req.query.q === 'string' ? req.query.q : ''));

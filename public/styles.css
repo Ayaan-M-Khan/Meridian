@@ -1765,3 +1765,12 @@ pre.check-out { margin-top: 8px; max-height: 280px; overflow: auto; white-space:
 .follow-with { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .follow-with .input { width: auto; max-width: 100%; min-width: 0; }
 .now-step.faint { font-size: 12.5px; }
+
+/* 1.18: every rating with Remove on Statistics, and each AI's own ratings on its page. */
+.rate-list-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.rate-list-head .link, .rate-list-head a { font-size: 12px; text-transform: none; letter-spacing: 0; font-weight: 500; }
+.rate-all { max-height: 420px; overflow-y: auto; padding-right: 4px; }
+.route-row.rating-row:has(.rating-remove) { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+.rating-remove { width: 26px; min-height: 26px; color: var(--text-3); }
+.rating-remove svg { width: 13px; height: 13px; }
+.rating-remove:hover { color: var(--err); }

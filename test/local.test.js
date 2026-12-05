@@ -1714,11 +1714,11 @@ test('Good and Not good on each AI’s part: who can be rated, changing your min
   assert.deepEqual(rateTask(a, { part: 'result', engine: 'claude-api', value: 0 }).ratings, {}, 'pressing it again clears it');
   assert.deepEqual(ratingsFor(a), {});
 
-  // Ask all: each AI that answered.
+  // Ask all: each AI that answered, and the one that combined their answers (once the task finished).
   const compare = addWork({ runner: 'team', detail: { mode: 'compare', stages: [
     { key: 'answer-claude-code', role: 'answerer', engine: 'claude-code', status: 'done' }, { key: 'answer-codex', role: 'answerer', engine: 'codex', status: 'skipped' },
     { key: 'merge', role: 'builder', engine: 'claude-code', status: 'done' }] } });
-  assert.deepEqual(rateable(taskById(compare)), [{ part: 'answer', engine: 'claude-code' }]);
+  assert.deepEqual(rateable(taskById(compare)), [{ part: 'answer', engine: 'claude-code' }, { part: 'combined', engine: 'claude-code' }]);
 
   // An AI team: each AI's plan, work, review and diagnosis, but not the check (Meridian running your command) or a step
   // kept from an earlier attempt (rated there). A builder's fixes are part of its work.
@@ -1868,7 +1868,7 @@ test('a reviewer is picked on how you rated its reviews; Statistics shows what r
     assert.deepEqual(reviewing.engines.find((e) => e.id === 'claude-api'), { id: 'claude-api', label: 'Claude API', vendor: 'Anthropic', up: 3, down: 0, lean_pct: 6 }, '10% × 3 / (3 + 2)');
     assert.equal(card.by_kind.find((k) => k.kind === 'research').engines[0].lean_pct, -3);
     assert.deepEqual(card.complaints.find((c) => c.id === 'claude-api'), { id: 'claude-api', label: 'Claude API', vendor: 'Anthropic', reason: 'slow', reason_label: 'Too slow', n: 1 });
-    assert.deepEqual({ ...card.recent[0], at: null }, { at: null, part: 'result', part_label: 'result', engine: 'claude-api', engine_label: 'Claude API', vendor: 'Anthropic', kind: 'Research',
+    assert.deepEqual({ ...card.recent[0], at: null, id: typeof card.recent[0].id }, { at: null, id: 'number', part: 'result', part_label: 'result', engine: 'claude-api', engine_label: 'Claude API', vendor: 'Anthropic', kind: 'Research',
       value: -1, reason: 'slow', reason_label: 'Too slow', task_id: bad, thread_id: null, title: 'Market scan' });
     assert.ok(card.total >= 4 && card.all_time >= card.total);
 
