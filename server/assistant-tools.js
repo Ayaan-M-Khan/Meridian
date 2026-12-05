@@ -148,7 +148,7 @@ export const READ_TOOLS = [
     label: () => 'Checked alerts',
     run(input) {
       const rows = db
-        .prepare(`SELECT id, kind, severity, title, body, read, created_at FROM notifications ${input.unread_only ? 'WHERE read = 0' : ''} ORDER BY id DESC LIMIT 40`)
+        .prepare(`SELECT id, kind, severity, title, body, read, created_at FROM notifications WHERE cleared IS NULL${input.unread_only ? ' AND read = 0' : ''} ORDER BY id DESC LIMIT 40`)
         .all();
       return { alerts: rows.map((r) => ({ ...r, read: Boolean(r.read) })) };
     },

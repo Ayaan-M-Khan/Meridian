@@ -110,7 +110,7 @@ export function buildState(now = new Date()) {
   // A "finished" notice for one of your tasks carries the task and, once it completed, the part to rate right there.
   // The dedupe key ("mine:<task id>:<finished at>") is what ties the notice to its task; it isn't sent on.
   const taskForRate = db.prepare('SELECT id, status, finished_at, runner, detail, category FROM tasks WHERE id = ?');
-  const notifications = db.prepare('SELECT id, kind, severity, title, body, read, created_at, dedupe_key FROM notifications ORDER BY id DESC LIMIT 100').all()
+  const notifications = db.prepare('SELECT id, kind, severity, title, body, read, created_at, dedupe_key FROM notifications WHERE cleared IS NULL ORDER BY id DESC LIMIT 100').all()
     .map(({ dedupe_key, ...n }) => {
       const m = (n.kind === 'my_task_done' || n.kind === 'task_completed') && /^(?:mine|done):(\d+):/.exec(dedupe_key ?? '');
       const t = m ? taskForRate.get(Number(m[1])) : null;
@@ -236,6 +236,8 @@ export function buildState(now = new Date()) {
     if (v.runner) {
       v.rated = ratedBy.get(t.id) ?? null;
       v.to_rate = !v.rated && t.status === 'completed' && rateable(t).length > 0;
+      // Tasks → To rate asks about the same part the Alerts page and automation cards do.
+      if (v.to_rate) v.rate = finishedRate(t, { unrated: true });
     }
     return v;
   });

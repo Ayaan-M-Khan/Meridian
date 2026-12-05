@@ -125,12 +125,15 @@ const NOTIFY_LABELS = {
 const HUE = { Anthropic: 'clay', OpenAI: 'mint', Google: 'blue', GitHub: 'slate', Anysphere: 'slate', 'Perplexity AI': 'teal', 'Your own': 'violet', 'Meridian': 'brand' };
 const KIND_LABEL = { local: 'Your account, no API key', api: 'API key', manual: 'Tracked manually', builtin: 'Built in' };
 
+/** Task filters you can land on (taskGroups). */
+const TASK_FILTERS = ['all', 'running', 'upcoming', 'completed', 'failed', 'team', 'sessions', 'torate', 'notgood'];
 const S = {
   user: null,
   data: null,
   demo: readStore('acc-demo') === '1',
   ...routeFromHash(),
-  taskFilter: 'all',
+  taskFilter: TASK_FILTERS.includes(readStore('acc-task-filter')) ? readStore('acc-task-filter') : 'all', // the one you last chose
+  projectOpen: readProjectOpen(),
   catalog: null,
   local: null,
   localLoading: null,
@@ -145,6 +148,22 @@ const S = {
   dock: readStore('acc-dock') === '1',
   chat: { loaded: false, threads: [], thread: null, streaming: false, pending: null, draft: '' },
 };
+
+/** Sets the task filter; one you chose is remembered for next time. */
+function setTaskFilter(f) {
+  S.taskFilter = TASK_FILTERS.includes(f) ? f : 'all';
+  if (S.taskFilter !== 'torate') S.rateKept = null;
+  writeStore('acc-task-filter', S.taskFilter === 'all' ? null : S.taskFilter);
+}
+/** The projects you had open on Projects, kept between visits. null until you open or close one. */
+function readProjectOpen() {
+  try {
+    const keys = JSON.parse(readStore('acc-proj-open') ?? 'null');
+    return Array.isArray(keys) ? new Set(keys.filter((k) => typeof k === 'string').slice(0, 50)) : null;
+  } catch {
+    return null;
+  }
+}
 
 function readStore(k) {
   try {
@@ -188,15 +207,54 @@ async function api(path, { method = 'GET', body } = {}) {
 }
 
 let toastTimer;
-function toast(msg, isErr = false) {
+/**
+ * One CSV cell. Text that starts like a formula (= + - @, tab, return) gets a leading ' so a spreadsheet shows it
+ * as text instead of running it: a tool's name comes from you or from what a connected tool reports.
+ */
+function csvCell(v) {
+  if (v == null) return '';
+  let t = String(v);
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(t)) t = `'${t}`;
+  return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+}
+window.accCsvCell = csvCell; // for the interface checks
+
+/** Groups a newest-first list under Today, Yesterday and then each earlier day ("Monday, December 1"), in order. */
+function byDay(list, at) {
+  const key = (iso) => new Date(iso).toDateString();
+  const today = key(Date.now());
+  const yesterday = key(Date.now() - 86_400_000);
+  const out = [];
+  for (const it of list) {
+    const k = key(at(it));
+    const label = k === today ? 'Today' : k === yesterday ? 'Yesterday' : new Date(at(it)).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+    if (out.at(-1)?.[0] === label) out.at(-1)[1].push(it);
+    else out.push([label, [it]]);
+  }
+  return out;
+}
+
+/** A short message at the bottom. With an action ({ label, run }), it has a button and stays a little longer. */
+function toast(msg, isErr = false, action = null) {
   const t = $('#toast');
   t.textContent = msg;
+  if (action) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'toast-btn';
+    b.textContent = action.label;
+    b.addEventListener('click', () => {
+      t.hidden = true;
+      action.run();
+    }, { once: true });
+    t.append(' ', b);
+  }
   t.className = isErr ? 'err' : '';
   t.setAttribute('role', isErr ? 'alert' : 'status');
   t.setAttribute('aria-live', isErr ? 'assertive' : 'polite');
   t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (t.hidden = true), isErr ? 6500 : 3200);
+  toastTimer = setTimeout(() => (t.hidden = true), isErr ? 6500 : action ? 7000 : 3200);
 }
 
 // ── Logos ────────────────────────────────────────────────────────────────
@@ -489,10 +547,39 @@ function updateTabs() {
 function closeTab(key) {
   const i = S.tabs.indexOf(key);
   if (i < 0) return;
+  // Ctrl+Shift+T opens it again (the last 10 closed, this session only).
+  (S.closedTabs ??= []).push(key);
+  if (S.closedTabs.length > 10) S.closedTabs.shift();
   S.tabs.splice(i, 1);
   saveTabs();
   if (key === tabKey()) location.hash = `#${S.tabs[Math.min(i, S.tabs.length - 1)] ?? 'dashboard'}`;
   else updateTabs();
+}
+
+/** Opens the tab closed most recently, if its page still exists. */
+function reopenTab() {
+  while (S.closedTabs?.length) {
+    const k = S.closedTabs.pop();
+    if (tabLabel(k)) return void (location.hash = `#${k}`);
+  }
+}
+
+/** Every keyboard shortcut, for the "?" panel. */
+const SHORTCUTS = [
+  ['Ctrl K or Ctrl P', 'Search or run a command'],
+  ['/', 'Go to the search on Tasks or Projects, or to the command bar'],
+  ['Ctrl L', 'Open or close the chat panel'],
+  ['Ctrl Tab', 'Next tab'],
+  ['Ctrl Shift Tab', 'Previous tab'],
+  ['Alt 1 to 9', 'Go to tab 1 to 9'],
+  ['Ctrl W', 'Close this tab'],
+  ['Ctrl Shift T', 'Open the last closed tab again'],
+  ['Esc', 'Close a panel or the palette'],
+  ['?', 'Show these shortcuts'],
+];
+function openShortcuts() {
+  const keys = (k) => k.split(' or ').map((alt) => alt.split(' ').map((x) => `<kbd>${esc(x)}</kbd>`).join(' ')).join(' <span class="faint">or</span> ');
+  openPanel('Keyboard shortcuts', `<dl class="shortcuts">${SHORTCUTS.map(([k, what]) => `<dt>${keys(k)}</dt><dd>${esc(what)}</dd>`).join('')}</dl>`, { center: true });
 }
 
 /** The explorer's Running and Up next sections. */
@@ -590,7 +677,8 @@ function updateChrome() {
     else a.removeAttribute('aria-current');
   });
   $('#page-title').textContent = currentTitle();
-  document.title = `${currentTitle()} · Meridian`;
+  // The window's title (and its taskbar button) says how many alerts are unread.
+  document.title = `${d?.unread && !S.demo ? `(${d.unread}) ` : ''}${currentTitle()} · Meridian`;
   $('#demo-banner').hidden = !S.demo;
   $('#updated').textContent = S.loadError ? 'Couldn’t refresh' : d ? `Updated ${rel(d.generated_at)}` : '';
   const counts = d ? { tools: d.stats.needs_attention, tasks: d.stats.running, notifications: d.unread } : {};
@@ -929,8 +1017,13 @@ function rateNudge(d) {
 
 /** Tasks on the To rate filter, with focus on the filter. */
 function openToRate() {
-  S.taskFilter = 'torate';
-  const focusFilter = () => $('[data-action="task-filter"][data-filter="torate"]')?.focus();
+  openTaskFilter('torate');
+}
+
+/** Tasks on one of its filters, with focus on that filter's chip. */
+function openTaskFilter(f) {
+  setTaskFilter(f);
+  const focusFilter = () => $(`[data-action="task-filter"][data-filter="${S.taskFilter}"]`)?.focus();
   if (location.hash === '#tasks') {
     renderPage();
     focusFilter();
@@ -1555,7 +1648,11 @@ const VIEWS = {
       const head = `<div class="card-head">${ICON.thumb}<h3 id="ratings-title" tabindex="-1">What your ratings taught Automatic</h3><span class="aside">Last ${rt.window_days} days</span></div>`;
       const waiting = !st.demo && rt.waiting?.length
         ? `<div class="rate-waiting"><div class="lineup-label rate-list-head"><span>Waiting for your rating</span><button class="link" data-action="ratings-ask-off">Don’t ask me</button></div>
-            ${rt.waiting.map((w) => `<div class="wait-row"><div class="wait-what min0"><button class="link" data-action="open-task" data-id="${w.task_id}"><span class="ellipsis">${esc(w.title)}</span></button><span class="faint small">Finished ${esc(rel(w.finished_at))}</span></div>${rateRow(w.task_id, w.part, w.engine, w.engine_label, null)}</div>`).join('')}</div>`
+            ${rt.waiting.map((w) => `<div class="wait-row"><div class="wait-what min0"><button class="link" data-action="open-task" data-id="${w.task_id}"><span class="ellipsis">${esc(w.title)}</span></button><span class="faint small">Finished ${esc(rel(w.finished_at))}</span></div>${rateRow(w.task_id, w.part, w.engine, w.engine_label, null)}</div>`).join('')}${(() => {
+              // More than these few waiting (of any age): Tasks → To rate lists them all, with Good and Not good.
+              const all = (S.data?.tasks ?? []).filter((t) => t.to_rate).length;
+              return all > rt.waiting.length ? `<button class="link see-all-rate" data-action="open-torate">See all ${all} waiting</button>` : '';
+            })()}</div>`
         : '';
       if (!rt.all_time) {
         return `<section class="card">${head}${waiting}${emptyBlock('No ratings yet', `Rate a task’s result, each AI’s part in an AI team, the answers in Ask all, or a reply in the chat. Automatic then leans toward the AIs whose work you like, by up to ${rt.max_pct}% for that kind of work.`)}</section>`;
@@ -1658,9 +1755,19 @@ const VIEWS = {
 
   notifications() {
     const d = S.data;
+    const unreadOnly = S.alertFilter === 'unread';
+    const list = unreadOnly ? d.notifications.filter((n) => !n.read) : d.notifications;
+    const read = d.notifications.length - d.unread;
+    const seg = d.notifications.length ? `<div class="seg" role="group" aria-label="Which alerts">${[['all', 'All', d.notifications.length], ['unread', 'Unread', d.unread]].map(([v, t, n]) => `<button type="button" class="seg-btn" data-action="alert-filter" data-filter="${v}" aria-pressed="${(S.alertFilter ?? 'all') === v}">${t} <span class="num faint">${n}</span></button>`).join('')}</div>` : '';
+    const clearing = S.clearAlerts && read && !d.demo;
+    const actions = d.demo ? '' : clearing
+      ? `<div class="callout warn inline del-confirm" role="group" aria-label="Clear read alerts"><span class="grow">Clear ${plural(read, 'read alert')} from this list? Unread ones stay.</span><button class="btn small danger" data-action="clear-read-alerts">Clear</button><button class="btn small ghost" data-action="clear-read-cancel">Keep</button></div>`
+      : `${d.unread ? '<button class="btn" data-action="read-all">Mark all as read</button>' : ''}${read ? `<button class="btn ghost" data-action="clear-read-ask">${ICON.trash}Clear read</button>` : ''}`;
     return `<div class="page-head"><div><h2>Alerts</h2><p>${d.unread ? `${d.unread} unread` : 'All caught up'} · choose which alerts you get in Settings.</p></div>
-      ${d.unread && !d.demo ? '<button class="btn" data-action="read-all">Mark all as read</button>' : ''}</div>
-      <section class="card">${d.notifications.length ? `<div class="rows">${d.notifications.map((n) => notifRow(n, d.demo)).join('')}</div>` : emptyBlock('No alerts yet', 'Failed tasks, budget warnings and connection problems show up here.')}</section>`;
+      <div class="form-actions">${actions}</div></div>
+      ${seg ? `<div class="task-tools">${seg}</div>` : ''}
+      <section class="card">${list.length ? byDay(list, (n) => n.created_at).map(([day, items]) => `<h3 class="day-head">${esc(day)}</h3><div class="rows">${items.map((n) => notifRow(n, d.demo)).join('')}</div>`).join('')
+        : unreadOnly && d.notifications.length ? emptyBlock('No unread alerts', 'You’ve read everything here.') : emptyBlock('No alerts yet', 'Failed tasks, budget warnings and connection problems show up here.')}</section>`;
   },
 
   map() {
@@ -1844,18 +1951,21 @@ const VIEWS = {
     // Where each AI app stands on this computer, so the box says which ones one click connects.
     if (S.local === null && !d.demo) loadLocal().then(() => S.page === 'settings' && renderPage());
     const onPc = (e) => (e.integration_id || e.ready ? null : S.local?.find((l) => l.id === e.id) ?? null);
+    // The reasons say "in Settings"; here the key box is further down this page.
+    const here = (r) => String(r ?? '').replace(/ in Settings\.$/, ' below.');
     const engineNote = (e) => {
       if (e.ready) return `Ready · ${e.via}`;
       const l = onPc(e);
-      if (!l) return e.reason;
+      if (!l) return here(e.reason);
       if (l.installed && l.signed_in) return 'Signed in on this computer. One click connects it.';
       if (l.installed) return 'Installed, not signed in. Connect, then sign in.';
       return 'Not installed. Connect to see how to install it.';
     };
     return `<div class="page-head"><div><h2>Settings</h2><p>The assistant, alerts, appearance and your account.</p></div></div>
+      <nav class="jump-links" aria-label="On this page"><span class="faint small">On this page</span>${SETTINGS_JUMPS.filter(([id]) => id !== 'set-desktop' || d.desktop_app).map(([id, label]) => `<button type="button" class="chip" data-action="jump-to" data-to="${id}">${label}</button>`).join('')}</nav>
       ${d.demo ? '<div class="callout warn">Settings are read-only while demo data is showing.</div>' : ''}
       <div class="grid-2">
-        <section class="card span-2"><div class="card-head">${ICON.chat}<h3>Assistant</h3></div>
+        <section class="card span-2" id="set-assistant" tabindex="-1"><div class="card-head">${ICON.chat}<h3>Assistant</h3></div>
           <p class="muted small">The chat, background tasks and the daily summary run through one AI. Apps signed in with your own account need no API key; their usage counts toward your plan.</p>
           <div class="engine-list" role="radiogroup" aria-label="Which AI the assistant uses">
             <label class="engine-opt ${st.assistant_engine === 'auto' ? 'on' : ''}"><input type="radio" name="engine" value="auto" data-action-change="set-engine" ${st.assistant_engine === 'auto' ? 'checked' : ''} ${dis}>
@@ -1867,21 +1977,21 @@ const VIEWS = {
           <label class="switch summary-switch"><span><span class="switch-label">Write the daily summary with AI</span><span class="faint small">One short request to the AI above every ${esc(st.summary_interval_hours)} hours. Off: the summary is built from your data by fixed rules, with no AI use.</span></span><input type="checkbox" data-summary-mode ${st.summary_mode !== 'rules' ? 'checked' : ''} ${dis}></label>
         </section>
 
-        <section class="card span-2"><div class="card-head">${ICON.pulse}<h3>Smart routing</h3></div>
+        <section class="card span-2" id="set-routing" tabindex="-1"><div class="card-head">${ICON.pulse}<h3>Smart routing</h3></div>
           <p class="muted small">On Automatic, each request goes to the AI best suited to its kind of task, using your plans before any API key and passing over AIs at their limit or failing. Pick an AI here to always use it for that kind of task; Automatic still steps in if it’s at its limit or its last run failed.</p>
           <div class="role-grid">${Object.entries(d.task_kinds ?? {}).map(([kind, label]) => {
             const cur = st.route_prefs?.[kind] ?? 'auto';
             return `<label class="role-opt"><span class="min0"><b>${esc(label)}</b></span>
               <select class="input" data-route-pref="${kind}" ${dis} aria-label="Preferred AI for ${esc(label)}">
                 <option value="auto" ${cur === 'auto' ? 'selected' : ''}>Automatic</option>
-                ${d.engines.map((e) => `<option value="${e.id}" ${cur === e.id ? 'selected' : ''} ${e.ready || cur === e.id ? '' : 'disabled'}>${esc(e.label)}${e.ready ? '' : ` · ${esc(e.reason)}`}</option>`).join('')}
+                ${d.engines.map((e) => `<option value="${e.id}" ${cur === e.id ? 'selected' : ''} ${e.ready || cur === e.id ? '' : 'disabled'}>${esc(e.label)}${e.ready ? '' : ` · ${esc(here(e.reason))}`}</option>`).join('')}
               </select></label>`;
           }).join('')}</div>
-          <label class="switch summary-switch"><span><span class="switch-label">Let my ratings steer Automatic</span><span class="faint small">Your Good and Not good from the last 90 days lean each kind of work toward the AIs whose work you like, by up to 10%. Off keeps your ratings but stops using them. <a href="#stats">See what they changed</a></span></span><input type="checkbox" data-setting="ratings_steer" ${st.ratings_steer !== false ? 'checked' : ''} ${dis}></label>
+          <label class="switch summary-switch"><span><span class="switch-label">Let my ratings steer Automatic</span><span class="faint small">Your Good and Not good from the last 90 days lean each kind of work toward the AIs whose work you like, by up to 10%. Off keeps your ratings but stops using them. <a href="#stats">See what they changed</a> · <button type="button" class="link" data-action="ratings-csv" data-all="1" ${dis}>Download all my ratings (CSV)</button></span></span><input type="checkbox" data-setting="ratings_steer" ${st.ratings_steer !== false ? 'checked' : ''} ${dis}></label>
           <label class="switch summary-switch"><span><span class="switch-label">Ask me to rate recent work</span><span class="faint small">Overview says when finished work from the last two weeks is waiting for your rating, and Statistics lists up to three of those tasks with Good and Not good beside each.</span></span><input type="checkbox" data-setting="ratings_ask" ${st.ratings_ask !== false ? 'checked' : ''} ${dis}></label>
         </section>
 
-        <section class="card span-2"><div class="card-head">${ICON.team}<h3>AI team</h3></div>
+        <section class="card span-2" id="set-team" tabindex="-1"><div class="card-head">${ICON.team}<h3>AI team</h3></div>
           <p class="muted small">For AI team tasks, your connected AIs split the work by role. Automatic gives each role to the best-suited AI that’s ready: Codex plans and reviews, Claude Code builds and fixes, and Gemini CLI debugs, with the others filling in. The reviewer is a different AI from the builder whenever one is available.</p>
           <div class="role-grid">${TEAM_ORDER.map(([role]) => {
             const r = d.team.roles[role];
@@ -1890,13 +2000,13 @@ const VIEWS = {
             return `<label class="role-opt"><span class="min0"><b>${esc(r.title)}</b><span class="faint small block">${esc(r.does)}</span></span>
               <select class="input" data-team-role="${role}" ${dis} aria-label="${esc(r.title)}">
                 <option value="auto" ${cur === 'auto' ? 'selected' : ''}>Automatic${now ? ` (${esc(now.label)})` : ''}</option>
-                ${d.engines.map((e) => `<option value="${e.id}" ${cur === e.id ? 'selected' : ''} ${e.ready ? '' : 'disabled'}>${esc(e.label)}${e.ready ? '' : ` · ${esc(e.reason)}`}</option>`).join('')}
+                ${d.engines.map((e) => `<option value="${e.id}" ${cur === e.id ? 'selected' : ''} ${e.ready ? '' : 'disabled'}>${esc(e.label)}${e.ready ? '' : ` · ${esc(here(e.reason))}`}</option>`).join('')}
               </select></label>`;
           }).join('')}</div>
           <div class="lineup-label">Right now</div>${lineupStrip(d.team.lineup)}
         </section>
 
-        <section class="card"><div class="card-head">${ICON.key}<h3>Claude API key (optional)</h3></div>
+        <section class="card" id="set-key" tabindex="-1"><div class="card-head">${ICON.key}<h3>Claude API key (optional)</h3></div>
           <form class="form" data-form="summary">
             <p class="muted small">Only needed if you want the assistant to use the Claude API instead of an app signed in with your account. Use a regular API key, not the Admin key. Requests use Claude Opus 5.5 and are billed per token.</p>
             <div class="field"><label for="s-key">Claude API key</label><input class="input" id="s-key" name="summary_key" type="password" autocomplete="off" placeholder="${st.summary_key_set ? `Saved: ${esc(st.summary_key_hint)}` : 'sk-ant-…'}" ${dis}>
@@ -1910,7 +2020,7 @@ const VIEWS = {
             <div class="error-text" data-error></div>
           </form></section>
 
-        <section class="card"><div class="card-head">${ICON.chart}<h3>Budgets and syncing</h3></div>
+        <section class="card" id="set-budgets" tabindex="-1"><div class="card-head">${ICON.chart}<h3>Budgets and syncing</h3></div>
           <form class="form" data-form="alerts">
             <div class="form-row">
               <div class="field"><label for="s-ceil">Monthly ceiling, all tools ($)</label><input class="input" id="s-ceil" name="monthly_ceiling_usd" type="number" min="0" step="0.01" value="${esc(st.monthly_ceiling_usd ?? '')}" placeholder="None" ${dis}></div>
@@ -1924,11 +2034,11 @@ const VIEWS = {
             <div class="error-text" data-error></div>
           </form></section>
 
-        <section class="card"><div class="card-head">${ICON.bell}<h3>Alerts</h3></div>
+        <section class="card" id="set-alerts" tabindex="-1"><div class="card-head">${ICON.bell}<h3>Alerts</h3></div>
           ${Object.entries(NOTIFY_LABELS).map(([k, [label, help]]) => `<label class="switch"><span><span class="switch-label">${esc(label)}</span><span class="faint small">${esc(help)}</span></span><input type="checkbox" id="n-${k}" data-notify="${k}" ${st.notify[k] ? 'checked' : ''} ${dis}></label>`).join('')}
         </section>
 
-        ${d.desktop_app ? `<section class="card"><div class="card-head">${ICON.grid}<h3>Desktop app</h3></div>
+        ${d.desktop_app ? `<section class="card" id="set-desktop" tabindex="-1"><div class="card-head">${ICON.grid}<h3>Desktop app</h3></div>
           ${[
             ['keep_running', 'Keep running when the window is closed', 'Tasks, the AI team, syncs and alerts keep going. Open it again from the icon in the system tray, and quit it there.'],
             ['open_at_login', 'Start when you sign in to Windows', 'Starts in the system tray, so syncs and alerts run from the moment you sign in.'],
@@ -1945,7 +2055,7 @@ const VIEWS = {
 
         ${updateCard(d)}
 
-        <section class="card"><div class="card-head">${ICON.download}<h3>Backup</h3></div>
+        <section class="card" id="set-backup" tabindex="-1"><div class="card-head">${ICON.download}<h3>Backup</h3></div>
           <p class="muted small">Save your tools, tasks and their results, conversations, alerts and settings to a file. Backups never include your password, API keys or ingest tokens, so a backup file is safe to keep, and you add keys again after restoring.</p>
           <div class="form-actions"><button class="btn" data-action="backup-download" ${dis}>${ICON.download}Download a backup</button>
             <label class="btn ${d.demo ? 'disabled' : ''}">${ICON.folder}Restore from a backup…<input type="file" accept="application/json,.json" data-action-change="backup-file" hidden ${dis}></label></div>
@@ -1954,7 +2064,7 @@ const VIEWS = {
 
         ${cloudSyncCard(d)}
 
-        <section class="card"><div class="card-head">${ICON.sun}<h3>Appearance, demo and account</h3></div>
+        <section class="card" id="set-account" tabindex="-1"><div class="card-head">${ICON.sun}<h3>Appearance, demo and account</h3></div>
           <div class="switch"><span><span class="switch-label">Theme</span><span class="faint small">Saved on this device</span></span>
             <div class="seg" role="group" aria-label="Theme">${['system', 'dark', 'light'].map((v) => `<button type="button" class="seg-btn" data-action="set-theme" data-theme="${v}" aria-pressed="${theme === v}">${cap1(v)}</button>`).join('')}</div></div>
           <label class="switch"><span><span class="switch-label">Show demo data</span><span class="faint small">Sample tools and tasks, labeled as demo. Your data is untouched.</span></span><input type="checkbox" id="s-demo" data-action-change="toggle-demo" ${S.demo ? 'checked' : ''}></label>
@@ -1963,6 +2073,22 @@ const VIEWS = {
       </div>`;
   },
 };
+
+// Settings sections, in page order, for the "On this page" links.
+const SETTINGS_JUMPS = [['set-assistant', 'Assistant'], ['set-routing', 'Smart routing'], ['set-team', 'AI team'], ['set-key', 'API key'], ['set-budgets', 'Budgets'], ['set-alerts', 'Alerts'], ['set-desktop', 'Desktop app'], ['set-backup', 'Backup'], ['set-account', 'Account']];
+
+/** Scrolls Settings to one of its sections and moves focus there, opening Settings first if need be. */
+async function jumpToSetting(id) {
+  if (!SETTINGS_JUMPS.some(([j]) => j === id)) return;
+  if (S.page !== 'settings') {
+    location.hash = '#settings';
+    for (let i = 0; i < 30 && !document.getElementById(id); i++) await new Promise((r) => setTimeout(r, 50));
+  }
+  const sec = document.getElementById(id);
+  if (!sec) return;
+  sec.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  sec.focus({ preventScroll: true });
+}
 
 function taskGroups(d) {
   const groups = {
@@ -1973,7 +2099,8 @@ function taskGroups(d) {
     failed: d.tasks.filter((t) => t.status === 'failed'),
     team: d.tasks.filter((t) => t.kind === 'team'),
     sessions: d.tasks.filter((t) => t.kind === 'session'),
-    torate: d.tasks.filter((t) => t.to_rate),
+    // What you rate here stays in the list until you leave it, so you can change your mind or say why.
+    torate: d.tasks.filter((t) => t.to_rate || (S.taskFilter === 'torate' && S.rateKept?.has(String(t.id)))),
     notgood: d.tasks.filter((t) => t.rated?.down > 0),
   };
   const labels = { all: 'All', running: 'Running', upcoming: 'Upcoming', completed: 'Completed', failed: 'Failed', team: 'AI team', sessions: 'Sessions', torate: 'To rate', notgood: 'Rated Not good' };
@@ -1996,7 +2123,8 @@ function projectListHtml() {
   if (!list.length) return `<section class="card">${emptyBlock('No matches', `No project or session matches “${S.projectQuery.trim()}”.`)}</section>`;
   // Folders that are gone (deleted clones, test folders) wait in their own section at the bottom, closed at first.
   const gone = list.filter(isGoneProject);
-  const shown = list.filter((p) => !isGoneProject(p)).map((p) => projectCard(p, Boolean(q))).join('');
+  const count = q ? `<p class="faint small search-count">${list.length} of ${plural(all.length, 'project')}</p>` : '';
+  const shown = count + list.filter((p) => !isGoneProject(p)).map((p) => projectCard(p, Boolean(q))).join('');
   if (!gone.length) return shown;
   const open = Boolean(q) || S.projectsGoneOpen;
   return `${shown}<div class="proj-gone${open ? ' open' : ''}">
@@ -2055,9 +2183,17 @@ function taskListHtml(groups, labels) {
   const d = S.data;
   const q = (S.taskQuery ?? '').trim().toLowerCase();
   let list = groups[S.taskFilter] ?? groups.all;
+  const total = list.length;
   // Searching also finds what you said was wrong ("too slow"), for tasks you rated Not good.
   if (q) list = list.filter((t) => [t.name, t.tool_name, t.description, t.step, t.error, t.runner_label, ...(t.rated?.why ?? []).map((x) => RATE_REASONS[x])].some((v) => v && String(v).toLowerCase().includes(q)));
-  if (list.length) return `<div class="rows">${list.map((t) => taskRow(t)).join('')}</div>`;
+  const count = q && list.length ? `<p class="faint small search-count">${list.length} of ${plural(total, 'task')}</p>` : '';
+  // To rate: Good and Not good right in the list, so you can go down it without opening each task.
+  const rateHere = S.taskFilter === 'torate' && !d.demo;
+  const row = (t) => {
+    const r = rateHere ? t.rate ?? S.rateKept?.get(String(t.id)) : null;
+    return r ? `<div class="notif-rated">${taskRow(t)}<div class="notif-rate">${rateRow(t.id, r.part, r.engine, r.engine_label, r.current)}</div></div>` : taskRow(t);
+  };
+  if (list.length) return `${count}<div class="rows">${list.map(row).join('')}</div>`;
   if (q) return emptyBlock('No matching tasks', `Nothing ${S.taskFilter === 'all' ? '' : `in ${labels[S.taskFilter]?.toLowerCase()} `}matches “${S.taskQuery.trim()}”.`);
   return d.tasks.length
     ? S.taskFilter === 'torate' ? emptyBlock('Nothing waiting for your rating', 'Every finished task here has your Good or Not good.')
@@ -2411,6 +2547,13 @@ function paletteItems() {
       openToRate();
     }, { icon: ICON.thumb, hint: 'Tasks you haven’t rated' });
   }
+  const notGood = real ? d.tasks.filter((t) => t.rated?.down > 0).length : 0;
+  if (notGood) cmd(`Show work rated Not good (${notGood})`, () => openTaskFilter('notgood'), { icon: ICON.thumb, hint: 'With what was wrong' });
+  if (d.unread) cmd(`Show unread alerts (${d.unread})`, () => {
+    S.alertFilter = 'unread';
+    if (location.hash === '#notifications') renderPage();
+    else location.hash = '#notifications';
+  }, { icon: ICON.bell, hint: 'Alerts' });
   if (real && (d.automations ?? []).some((a) => !a.manual)) cmd(d.automations_paused ? 'Resume automations' : 'Pause all automations', () => ACTIONS['pause-automations']({}), { icon: d.automations_paused ? ICON.play : ICON.pause });
   if (real) cmd('Connect a tool', () => openAddTool(), { icon: ICON.plus });
   cmd('Refresh', () => load({ force: true }), { icon: ICON.refresh });
@@ -2424,6 +2567,28 @@ function paletteItems() {
     load({ force: true });
   }, { icon: ICON.download });
   if (real) cmd('Download a copy of my data', () => ACTIONS['backup-download']({ disabled: false, isConnected: false }), { icon: ICON.download });
+  if (real) cmd('Download my ratings (CSV)', () => ACTIONS['ratings-csv']({ dataset: { all: '1' }, disabled: false }), { icon: ICON.download, hint: 'Spreadsheet file' });
+  if (d?.usage?.days?.length) cmd('Download AI usage (CSV)', () => ACTIONS['usage-csv'](), { icon: ICON.download, hint: 'Last 30 days, by tool' });
+  if (S.tabs.length > 1) cmd('Close other tabs', () => {
+    S.tabs = [tabKey()];
+    saveTabs();
+    updateTabs();
+  }, { icon: ICON.close, hint: 'Tabs' });
+  if (S.closedTabs?.length) cmd('Open the last closed tab again', () => reopenTab(), { icon: ICON.refresh, hint: 'Tabs', keys: 'Ctrl Shift T' });
+  cmd('Keyboard shortcuts', () => openShortcuts(), { icon: ICON.grid, keys: '?' });
+  // Each Settings section, so "backup" or "budgets" finds it.
+  for (const [id, label] of SETTINGS_JUMPS) {
+    if (id === 'set-desktop' && !d?.desktop_app) continue;
+    items.push({ kind: 'cmd', label: `Settings: ${label}`, hint: 'Settings', icon: ICON.gear, keys: '', run: () => jumpToSetting(id) });
+  }
+  if (real && d.unread) cmd('Mark all alerts as read', () => ACTIONS['read-all'](), { icon: ICON.bell, hint: 'Alerts' });
+  if (real && d.notifications?.some((n) => n.read)) cmd('Clear read alerts…', () => {
+    // Asks first, on the Alerts page, the same as its button.
+    S.clearAlerts = true;
+    if (location.hash === '#notifications') renderPage();
+    else location.hash = '#notifications';
+    setTimeout(() => $('[data-action="clear-read-cancel"]')?.focus(), 120);
+  }, { icon: ICON.trash, hint: 'Alerts' });
   cmd('Sign out', () => ACTIONS.logout(), { icon: ICON.signin });
   return items;
 }
@@ -3326,7 +3491,7 @@ async function openTask(id, { refresh = false } = {}) {
           const part = !t.team ? 'result' : t.team.mode === 'compare' ? 'combined' : null;
           const who = part ? rateable.find((x) => x.part === part)?.engine : null;
           return who ? rateRow(t.id, part, who, S.data.engines.find((e) => e.id === who)?.label ?? t.runner_label ?? who, detail.ratings?.[`${part}:${who}`]) : '';
-        })()}</div>`);
+        })()}${nextToRateBtn(t.id)}</div>`);
     }
     if (box && detail.changes) box.insertAdjacentHTML('beforebegin', changesSection(detail.changes, t));
     restore();
@@ -3543,8 +3708,22 @@ function notifRow(n, demo) {
         <div class="status-ico s-${esc(n.severity)}">${ICON[SEVERITY_ICON[n.severity] ?? 'info']}</div>
         <div class="row-main"><div class="row-title">${n.read ? '' : '<span class="new-dot" aria-label="Unread"></span>'}${esc(n.title)}</div><div class="row-sub">${esc(n.body)}</div></div>
         <div class="row-time">${esc(rel(n.created_at))}</div></button>`;
+  // The task an alert is about, if it's still here: a link to it, and for finished work, how it was.
+  if (!n.task_id || demo) return row;
   const r = n.rate;
-  return r && !demo ? `<div class="notif-rated">${row}<div class="notif-rate">${rateRow(n.task_id, r.part, r.engine, r.engine_label, r.current)}</div></div>` : row;
+  const open = `<button class="link small" data-action="open-task" data-id="${n.task_id}">Open task</button>`;
+  return `<div class="notif-rated">${row}<div class="notif-rate">${r ? rateRow(n.task_id, r.part, r.engine, r.engine_label, r.current) : ''}<div class="notif-open">${open}</div></div></div>`;
+}
+
+/** The newest finished task still waiting for your rating, other than this one. */
+function nextToRate(fromId) {
+  if (S.data?.demo) return null;
+  const at = (t) => Date.parse(t.finished_at ?? t.updated_at) || 0;
+  return (S.data?.tasks ?? []).filter((t) => t.to_rate && String(t.id) !== String(fromId)).sort((a, b) => at(b) - at(a))[0] ?? null;
+}
+function nextToRateBtn(fromId) {
+  const n = nextToRate(fromId);
+  return n ? `<div class="next-rate"><button type="button" class="btn small ghost" data-action="next-to-rate" data-from="${esc(String(fromId))}" title="${esc(`Next: ${n.name}`)}">Next to rate${ICON.chevron}</button></div>` : '';
 }
 
 function rateRow(taskId, part, engine, label, current) {
@@ -3585,6 +3764,10 @@ function noteTaskRated(id, ratings) {
   for (const p of S.projects?.projects ?? []) for (const i of p.items) if (String(i.task_id) === String(id)) same(i.rate);
   const t = S.data?.tasks?.find((x) => String(x.id) === String(id));
   if (!t) return;
+  // Tasks → To rate keeps the row and its rating after you rate it (the server stops sending it once rated).
+  const kept = t.rate ?? S.rateKept?.get(String(id));
+  if (kept) (S.rateKept ??= new Map()).set(String(id), kept);
+  same(kept);
   const vals = Object.values(ratings ?? {});
   const up = vals.filter((v) => v.value > 0).length;
   const down = vals.filter((v) => v.value < 0).length;
@@ -3702,7 +3885,7 @@ async function startedTeam(r) {
   toast(r.mode === 'compare'
     ? `Asking ${l.answering?.length ?? 0} AIs: ${(l.answering ?? []).map(name).join(', ')}`
     : `Team started: ${name(l.planner)} plans, ${name(l.builder)} builds, ${name(l.reviewer)} reviews`);
-  S.taskFilter = 'all';
+  setTaskFilter('all');
   await load({ force: true });
   openTask(r.id);
 }
@@ -3983,7 +4166,7 @@ const FORMS = {
     const r = await api(`/api/tasks/${form.dataset.id}/follow-up`, { method: 'POST', body: { text: fd.text, ...(fd.engine ? { engine: fd.engine } : {}) } });
     const who = r.runner && S.data.engines.find((x) => x.id === r.runner)?.label;
     toast(r.status === 'queued' ? 'Follow-up queued. It starts when it’s next in line.' : `Follow-up started${who ? ` with ${who}` : ''}`);
-    S.taskFilter = 'all';
+    setTaskFilter('all');
     await load({ force: true });
     openTask(r.task_id);
   },
@@ -4011,7 +4194,7 @@ const FORMS = {
     const r = await api('/api/claude-tasks', { method: 'POST', body: { name: fd.name, instructions: fd.instructions, folder: fd.folder?.trim() || null } });
     closeModal();
     toast(r.status === 'queued' ? 'Task queued. It starts when a running assistant task finishes.' : 'Task started');
-    S.taskFilter = 'all';
+    setTaskFilter('all');
     await load({ force: true });
   },
   async 'add-tool'(fd) {
@@ -4198,7 +4381,7 @@ const ACTIONS = {
     askAssistant(el.dataset.prompt);
   },
   'task-filter': (el) => {
-    S.taskFilter = el.dataset.filter;
+    setTaskFilter(el.dataset.filter);
     renderPage();
   },
   'toggle-demo': toggleDemo,
@@ -4236,7 +4419,7 @@ const ACTIONS = {
   'usage-csv'() {
     // One row per tool per day for the last 30 days. Empty cells mean the tool didn't report that figure.
     const d = S.data;
-    const cell = (v) => (v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+    const cell = csvCell;
     const lines = [['day_utc', 'tool', 'tokens', 'cost_usd'].join(',')];
     d.usage.days.forEach((day, i) => {
       for (const s of d.usage.series) {
@@ -4316,6 +4499,7 @@ const ACTIONS = {
     S.projectOpen ??= new Set(firstProjectKey() ? [firstProjectKey()] : []);
     if (S.projectOpen.has(key)) S.projectOpen.delete(key);
     else S.projectOpen.add(key);
+    writeStore('acc-proj-open', JSON.stringify([...S.projectOpen].slice(-50)));
     $('#project-list').innerHTML = projectListHtml();
   },
   async 'resume-session'(el) {
@@ -4664,9 +4848,30 @@ const ACTIONS = {
   /** Good or Not good for an AI's part of a task; pressing the one already chosen clears it. */
   async rate(el) {
     const value = el.getAttribute('aria-pressed') === 'true' ? 0 : Number(el.dataset.value);
-    const r = await api(`/api/tasks/${el.dataset.id}/rate`, { method: 'POST', body: { part: el.dataset.part, engine: el.dataset.engine, value } });
-    noteTaskRated(el.dataset.id, r.ratings);
+    // What it was, so clearing it can be undone (with the reason you gave).
+    const { id, part, engine } = el.dataset;
+    const row = el.closest('.rate-row');
+    const was = value === 0 ? { value: Number(el.dataset.value), reason: row?.querySelector('[data-action="rate-reason"][aria-pressed="true"]')?.dataset.reason ?? null } : null;
+    const r = await api(`/api/tasks/${id}/rate`, { method: 'POST', body: { part, engine, value } });
+    noteTaskRated(id, r.ratings);
     const now = redrawRateRow(el, r.ratings);
+    if (now === 0 && was) {
+      const key = `${id}:${part}:${engine}`;
+      const label = row?.dataset.label ?? '';
+      return toast('Rating cleared', false, { label: 'Undo', run: async () => {
+        try {
+          const back = await api(`/api/tasks/${id}/rate`, { method: 'POST', body: { part, engine, value: was.value, reason: was.value < 0 ? was.reason : null } });
+          noteTaskRated(id, back.ratings);
+          const again = [...document.querySelectorAll('.rate-row')].find((x) => x.dataset.rate === key);
+          if (again) again.outerHTML = rateRow(id, part, engine, label, back.ratings?.[`${part}:${engine}`] ?? null);
+          [...document.querySelectorAll('.rate-row')].find((x) => x.dataset.rate === key)?.querySelector('.rate-btn[aria-pressed="true"]')?.focus();
+          S.statsAt = 0;
+          toast('Rating put back');
+        } catch (err) {
+          toast(err.message, true);
+        }
+      } });
+    }
     toast(now === 1 ? 'Thanks. Automatic takes your rating into account for this kind of work.' : now === -1 ? 'Noted. You can say why, if you like.' : 'Rating cleared');
   },
   /** Why an AI's part wasn't good (optional); pressing the chosen reason again takes it back. */
@@ -4804,7 +5009,8 @@ const ACTIONS = {
   },
   /** Downloads the ratings the list shows (all of them, or the filtered ones) as a CSV file. */
   async 'ratings-csv'(el) {
-    const f = S.allRatings?.filter ?? {};
+    // From Settings it's always every rating; on Statistics, the ones the list shows.
+    const f = el.dataset.all ? {} : S.allRatings?.filter ?? {};
     const q = new URLSearchParams();
     for (const k of ['engine', 'value', 'kind']) if (f[k]) q.set(k, f[k]);
     el.disabled = true;
@@ -4827,6 +5033,19 @@ const ACTIONS = {
     await loadAllRatings();
     renderPage();
     $(`[data-action="ratings-filter-value"][data-value="${el.dataset.value}"]`)?.focus();
+  },
+  /** Settings "On this page": scrolls to the section and moves focus there, so the keyboard follows. */
+  'jump-to'(el) {
+    jumpToSetting(el.dataset.to);
+  },
+  /** Task panel: opens the next finished task waiting for a rating, with focus on its Good button. */
+  async 'next-to-rate'(el) {
+    const n = nextToRate(el.dataset.from);
+    if (!n) return toast('Nothing else is waiting for your rating');
+    await openTask(n.id);
+    // The result and its rating row arrive once the task's details load.
+    for (let i = 0; i < 40 && !$('#modal-root .rate-btn'); i++) await new Promise((r) => setTimeout(r, 100));
+    $('#modal-root .rate-btn')?.focus();
   },
   'open-torate'() {
     openToRate();
@@ -4951,6 +5170,10 @@ const ACTIONS = {
     await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
     S.user = null;
     S.data = null;
+    // Which projects were open names your folders: the next person to sign in here starts fresh.
+    writeStore('acc-proj-open', null);
+    S.projectOpen = null;
+    S.projects = null;
     await showAuth();
   },
   async 'refresh-summary'(el) {
@@ -4979,6 +5202,34 @@ const ACTIONS = {
     if (S.data.demo) return;
     await api(`/api/notifications/${el.dataset.id}/read`, { method: 'POST' });
     await load({ force: true });
+  },
+  'alert-filter'(el) {
+    S.alertFilter = el.dataset.filter === 'unread' ? 'unread' : 'all';
+    renderPage();
+    $(`[data-action="alert-filter"][data-filter="${S.alertFilter}"]`)?.focus();
+  },
+  'clear-read-ask'() {
+    S.clearAlerts = true;
+    renderPage();
+    $('[data-action="clear-read-cancel"]')?.focus();
+  },
+  'clear-read-cancel'() {
+    S.clearAlerts = false;
+    renderPage();
+    $('[data-action="clear-read-ask"]')?.focus();
+  },
+  async 'clear-read-alerts'(el) {
+    el.disabled = true;
+    try {
+      const r = await api('/api/notifications/read', { method: 'DELETE' });
+      S.clearAlerts = false;
+      toast(r.removed ? `Cleared ${plural(r.removed, 'read alert')}` : 'Nothing to clear');
+      await load({ force: true });
+      $('#content')?.focus();
+    } catch (err) {
+      el.disabled = false;
+      toast(err.message, true);
+    }
   },
   async 'read-all'() {
     await api('/api/notifications/read-all', { method: 'POST' });
@@ -5254,6 +5505,8 @@ async function boot() {
       S.secForm = null;
       S.secSetup = null;
       S.secCodes = null;
+      // A "Clear read alerts?" question doesn't wait on Alerts for your next visit (the palette's one goes straight there).
+      if (S.page !== 'notifications') S.clearAlerts = false;
       if (S.pal) closePalette({ restore: false });
       closeModal();
       updateChrome();
@@ -5373,12 +5626,64 @@ async function boot() {
         return toggleDock();
       }
       if (e.key === 'Escape') closeModal();
+      // Ctrl+Tab / Ctrl+Shift+Tab: the next or previous open tab, like an editor.
+      if (e.key === 'Tab' && e.ctrlKey && !e.altKey && !e.metaKey && S.user && S.tabs.length > 1) {
+        e.preventDefault();
+        const i = S.tabs.indexOf(tabKey());
+        const next = S.tabs[(i + (e.shiftKey ? -1 : 1) + S.tabs.length) % S.tabs.length];
+        if (next) {
+          closeModal();
+          location.hash = `#${next}`;
+        }
+        return;
+      }
+      // Left and Right move between the buttons of a filter row (Tasks, Alerts, Statistics, Settings links); Enter or
+      // Space picks one, as before.
+      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !mod && !e.altKey && !e.shiftKey && e.target.dataset?.action
+        && e.target.matches?.('.seg-btn, .jump-links .chip, [data-action="task-filter"]')) {
+        const row = [...e.target.parentElement.querySelectorAll(`[data-action="${CSS.escape(e.target.dataset.action)}"]`)].filter((b) => !b.disabled);
+        const i = row.indexOf(e.target);
+        const to = row[i + (e.key === 'ArrowRight' ? 1 : -1)];
+        if (to) {
+          e.preventDefault();
+          to.focus();
+        }
+        return;
+      }
+      // Ctrl+W closes this tab (not the last one); Ctrl+Shift+T opens the last closed one again.
+      if (S.user && S.data && mod && !e.altKey && k === 'w') {
+        e.preventDefault();
+        if (!e.shiftKey && S.tabs.length > 1) closeTab(tabKey());
+        return;
+      }
+      if (S.user && S.data && mod && e.shiftKey && !e.altKey && k === 't') {
+        e.preventDefault();
+        return reopenTab();
+      }
+      // Alt+1 to Alt+9: that tab.
+      if (S.user && S.data && e.altKey && !mod && !e.shiftKey && /^[1-9]$/.test(e.key)) {
+        const to = S.tabs[Number(e.key) - 1];
+        if (to) {
+          e.preventDefault();
+          closeModal();
+          location.hash = `#${to}`;
+        }
+        return;
+      }
       // / outside a text box jumps to the command bar on the overview.
       const typingNow = /INPUT|SELECT|TEXTAREA/.test(e.target.tagName ?? '') || e.target.isContentEditable;
+      // ? outside a text box lists the shortcuts.
+      if (e.key === '?' && !typingNow && !mod && !e.altKey && S.user && S.data && !S.pal) {
+        e.preventDefault();
+        return openShortcuts();
+      }
       if (e.key === '/' && !typingNow && !e.ctrlKey && !e.metaKey) {
         if (!S.user || !S.data) return;
         e.preventDefault();
         closeModal();
+        // On a page with its own search box (Tasks, Projects), it goes there instead.
+        const own = { tasks: '#task-search', projects: '#project-search' }[S.page];
+        if (own && $(own)) return $(own).focus();
         const focusBar = () => $('.command-input')?.focus();
         if (S.page === 'dashboard') focusBar();
         else {

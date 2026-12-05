@@ -101,13 +101,13 @@ function row(id) {
 /**
  * The part of a finished task to ask about (Ask all's combined answer, an AI team's work, or the result), who did it,
  * and your rating of it so far; null for work that failed, was stopped or is still going. Used on automation cards and
- * on the Alerts page's "finished" notices.
+ * on the Alerts page's "finished" notices. `unrated`: the caller knows the task has no ratings, so it isn't looked up.
  */
-export function finishedRate(t) {
+export function finishedRate(t, { unrated = false } = {}) {
   const main = t?.status === 'completed' ? mainRateable(t) : null;
   if (!main) return null;
   const engine_label = adapters[main.engine]?.engine?.label ?? (main.engine === 'claude-api' ? 'Claude API' : main.engine);
-  return { ...main, engine_label, current: ratingOf(t.id, main.part, main.engine) };
+  return { ...main, engine_label, current: unrated ? null : ratingOf(t.id, main.part, main.engine) };
 }
 
 /**

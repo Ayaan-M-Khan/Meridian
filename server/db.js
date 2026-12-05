@@ -186,6 +186,8 @@ addColumns('tasks', [['step', 'TEXT'], ['result', 'TEXT'], ['kind', 'TEXT'], ['r
 addColumns('integrations', [['meta', 'TEXT']]);
 addColumns('assistant_threads', [['engine', 'TEXT'], ['route', 'TEXT']]);
 addColumns('automations', [['folder', 'TEXT']]);
+//   notifications.cleared: 1 once you've cleared it from Alerts (kept, hidden, so it isn't raised again).
+addColumns('notifications', [['cleared', 'INTEGER']]);
 //   task_changes: the file's checksum as the task left it, its exact earlier text (so Put back can restore it; dropped
 //   after 30 days or once put back), and when it was put back.
 addColumns('task_changes', [['after_hash', 'TEXT'], ['before_text', 'TEXT'], ['restored_at', 'TEXT']]);

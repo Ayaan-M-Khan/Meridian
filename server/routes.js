@@ -238,6 +238,14 @@ export function apiRoutes(app) {
     res.json({ ok: true });
   });
 
+  /**
+   * Clears the alerts you've already read from the list; unread ones stay. They're hidden rather than deleted, so an
+   * alert that's raised once per month or per run (a budget warning, say) doesn't come back as new.
+   */
+  app.delete('/api/notifications/read', (req, res) => {
+    res.json({ ok: true, removed: Number(db.prepare('UPDATE notifications SET cleared = 1 WHERE read = 1 AND cleared IS NULL').run().changes) });
+  });
+
   app.post('/api/notifications/:id/read', (req, res) => {
     db.prepare('UPDATE notifications SET read = 1 WHERE id = ?').run(Number(req.params.id));
     res.json({ ok: true });
