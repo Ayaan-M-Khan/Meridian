@@ -7,7 +7,7 @@ import { adapters } from './adapters/index.js';
 import { CATEGORIES } from './router.js';
 import { PARTS, RATING_WEIGHT, REASONS, WINDOW_DAYS, leanOf, waitingForRating, windowStart } from './ratings.js';
 import { lastNDays, startOfUtcMonth, utcDay } from './util.js';
-import { weekReview } from './review.js';
+import { activityDays, weekReview } from './review.js';
 
 const median = (xs) => {
   if (!xs.length) return null;
@@ -282,6 +282,7 @@ export function buildStats(now = new Date()) {
   return {
     generated_at: now.toISOString(),
     week: weekReview(now),
+    activity: activityDays(now),
     totals: {
       tokens_mtd: totalTokens || null,
       requests_mtd: perTool.some((t) => t.requests != null) ? perTool.reduce((a, t) => a + nz(t.requests), 0) : null,

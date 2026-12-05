@@ -1871,3 +1871,50 @@ section.card[id^="set-"]:focus-visible { outline: 2px solid var(--accent); outli
 .week-ai .hbar { grid-template-columns: minmax(110px, 30%) 1fr auto; }
 @media (max-width: 1240px) { .week-figs { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .week-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* 1.30: Select mode on Tasks */
+.sel-line { display: flex; align-items: flex-start; gap: 10px; border-bottom: 1px solid var(--border-sub); }
+.sel-line:last-child { border-bottom: 0; }
+.sel-line > .row { flex: 1 1 auto; border-bottom: 0; padding-left: 8px; padding-right: 8px; border-radius: 8px; }
+.sel-line.on > .row { background: var(--accent-dim); border-radius: 8px; }
+.sel-box { display: flex; align-items: center; justify-content: center; padding: 14px 2px 0 4px; cursor: pointer; }
+.sel-box input { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+.sel-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 10px; margin-bottom: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); position: sticky; top: 0; z-index: 2; }
+.sel-bar.callout { background: var(--err-dim); border-color: color-mix(in srgb, var(--err) 35%, var(--border)); }
+.btn.danger-ghost { color: var(--err); background: transparent; }
+.btn.danger-ghost:hover:not(:disabled) { background: var(--err-dim); }
+
+/* Failure insights above the Failed list */
+.fail-insights { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 24px; padding: 12px 14px; margin-bottom: 12px; border: 1px solid color-mix(in srgb, var(--err) 25%, var(--border)); border-radius: 10px; background: var(--err-dim); }
+.fail-insights h4 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.04em; }
+.fail-insights ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.fail-insights li { display: flex; gap: 8px; font-size: 13px; min-width: 0; }
+.fail-insights li .num { color: var(--err); font-weight: 600; min-width: 2.2em; }
+.fail-insights li .min0 { overflow-wrap: anywhere; }
+.fail-insights .fine { grid-column: 1 / -1; margin-top: 4px; }
+@media (max-width: 720px) { .fail-insights { grid-template-columns: 1fr; } }
+
+/* Activity on Statistics: one hue, lighter to darker */
+.activity { --heat-size: 18px; }
+.heat-wrap { overflow-x: auto; }
+.heat { display: grid; grid-template-rows: auto repeat(7, var(--heat-size)); gap: 3px; width: max-content; padding: 2px 0; }
+.heat-cell { display: block; width: var(--heat-size); height: var(--heat-size); border-radius: 3px; background: var(--surface-3); }
+.heat-cell.h1 { background: color-mix(in srgb, var(--accent) 25%, var(--surface-2)); }
+.heat-cell.h2 { background: color-mix(in srgb, var(--accent) 48%, var(--surface-2)); }
+.heat-cell.h3 { background: color-mix(in srgb, var(--accent) 72%, var(--surface-2)); }
+.heat-cell.h4 { background: var(--accent); }
+.heat .heat-cell:hover { outline: 2px solid var(--text-2); outline-offset: 1px; }
+.heat-month { font-size: 11px; color: var(--text-3); white-space: nowrap; align-self: end; }
+.heat-day { grid-column: 1; font-size: 11px; color: var(--text-3); padding-right: 6px; line-height: var(--heat-size); }
+.heat-legend { display: flex; align-items: center; gap: 3px; margin-top: 8px; }
+.heat-legend .faint { margin: 0 4px; }
+
+/* Snooze on Alerts */
+.notif-line { display: flex; align-items: flex-start; gap: 6px; border-bottom: 1px solid var(--border-sub); }
+.notif-line:last-child { border-bottom: 0; }
+.notif-line > .row, .notif-line > .notif-rated { flex: 1 1 auto; min-width: 0; border-bottom: 0; }
+.snooze { position: relative; padding-top: 8px; }
+.snooze > summary { list-style: none; }
+.snooze > summary::-webkit-details-marker { display: none; }
+.snooze-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 6px; min-width: 170px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); }
+.snooze-menu .btn { justify-content: flex-start; }

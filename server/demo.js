@@ -22,6 +22,8 @@ export function demoStats(now = new Date()) {
       by_ai: [{ engine: 'claude-code', label: 'Claude Code', completed: 11, failed: 1 }, { engine: 'codex', label: 'Codex', completed: 8, failed: 1 }, { engine: 'team', label: 'AI team', completed: 4, failed: 0 }],
       previous: { from: days[16], to: days[22], completed: 17, failed: 3, sessions: 11, automation_runs: 6, good: 5, poor: 3, top_reason: null, tokens: daily.slice(16, 23).reduce((a, d) => a + d.tokens, 0), cost_usd: 15.9, busiest_day: null },
     },
+    // Sample activity: made-up counts, quieter at weekends.
+    activity: lastNDays(84, now).map((day, i) => { const wk = [0, 6].includes(new Date(day + 'T12:00:00Z').getUTCDay()); return { day, completed: wk ? i % 3 === 0 ? 1 : 0 : 1 + ((i * 7) % 5), failed: !wk && i % 9 === 4 ? 1 : 0 }; }),
     totals: { tokens_mtd: 167_500_000, requests_mtd: 40_016, runs_mtd: 46, success_pct: 91.3, team_runs: 9, team_median_ms: 11 * 60_000, busiest_day: busiest },
     share: [
       { id: 7, name: 'Claude Code', adapter: 'claude-code', vendor: 'Anthropic', tokens: 96_200_000, share: 57.4 },
@@ -305,6 +307,8 @@ export function demoState(now = new Date()) {
     T(7, 1, 'Release notes draft', 'completed', { started_at: ago(140), finished_at: ago(122), progress: 100, updated_at: ago(122) }),
     T(8, 2, 'Tag last week’s feedback', 'completed', { started_at: ago(260), finished_at: ago(231), progress: 100, updated_at: ago(231) }),
     T(9, 3, 'Scrape partner directory', 'failed', { started_at: ago(95), finished_at: ago(88), error: 'Target site returned HTTP 429 after 40 pages.', updated_at: ago(88) }),
+    T(17, 3, 'Scrape vendor price lists', 'failed', { started_at: ago(60 * 27 + 20), finished_at: ago(60 * 27), error: 'Target site returned HTTP 429 after 12 pages.', updated_at: ago(60 * 27) }),
+    T(18, 2, 'Enrich lead emails', 'failed', { started_at: ago(60 * 30 + 15), finished_at: ago(60 * 30), error: 'The enrichment service timed out after 120 s.', updated_at: ago(60 * 30) }),
   ];
 
   const series = [
@@ -359,6 +363,7 @@ export function demoState(now = new Date()) {
     feed,
     notifications,
     unread: notifications.filter((n) => !n.read).length,
+    snoozed: 0,
     summary: {
       source: 'demo',
       generated_at: ago(7),

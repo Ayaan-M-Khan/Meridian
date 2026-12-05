@@ -72,3 +72,16 @@ export function weekReview(now = new Date()) {
   const byAi = [...by.values()].sort((a, b) => b.completed + b.failed - (a.completed + a.failed) || a.label.localeCompare(b.label));
   return { ...week, by_ai: byAi, previous };
 }
+
+/**
+ * Work your AIs finished each day over the last 12 weeks (UTC days, oldest first), for the activity grid on
+ * Statistics: how many completed and how many failed. Days with nothing are listed with zeros.
+ */
+export function activityDays(now = new Date(), weeks = 12) {
+  const days = lastNDays(weeks * 7, now);
+  const rows = db.prepare(`SELECT substr(finished_at, 1, 10) AS day, SUM(status = 'completed') AS completed, SUM(status = 'failed') AS failed
+    FROM tasks WHERE runner IS NOT NULL AND (kind IS NULL OR kind != 'session') AND status IN ('completed', 'failed') AND finished_at >= ?
+    GROUP BY day`).all(`${days[0]}T00:00:00.000Z`);
+  const by = new Map(rows.map((r) => [r.day, r]));
+  return days.map((day) => ({ day, completed: by.get(day)?.completed ?? 0, failed: by.get(day)?.failed ?? 0 }));
+}

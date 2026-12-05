@@ -1,4 +1,4 @@
-import { db, getSettings, notify } from './db.js';
+import { db, getRaw, getSettings, notify, setRaw } from './db.js';
 import { estimate, pastDurations, progressHistory } from './eta.js';
 import { addDays, lastNDays, startOfUtcDay, startOfUtcMonth, utcDay } from './util.js';
 
@@ -67,6 +67,17 @@ export function evaluateAlerts(now = new Date()) {
         body: `${usd(totalMtd)} across all tools, above the ${usd(s.monthly_ceiling_usd)} ceiling.`,
         dedupe: `ceiling:${month}`,
       });
+      // Pause automations at the ceiling, if you asked for that: once a month, so turning them back on sticks.
+      if (s.pause_at_ceiling && !s.automations_paused && s.ceiling_paused_month !== month) {
+        setRaw('settings', { ...(getRaw('settings') ?? {}), automations_paused: true, ceiling_paused_month: month });
+        notify({
+          kind: 'limit_reached',
+          severity: 'warn',
+          title: 'Automations paused at your spending ceiling',
+          body: 'No automation runs on its schedule until you turn them back on in Automations.',
+          dedupe: `ceiling-pause:${month}`,
+        });
+      }
     } else if (pct >= s.usage_warn_pct) {
       notify({
         kind: 'usage_warning',

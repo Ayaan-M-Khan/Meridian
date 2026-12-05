@@ -27,7 +27,7 @@ import { cloudStatsView, sendStats, setCloudStats } from './cloud-stats.js';
 import { listProjects, resumeSession } from './projects.js';
 import { CATEGORIES, classify, routeTask } from './router.js';
 import { buildStats, isRatingKind, listRatings, ratingById, ratingsCsv } from './stats.js';
-import { createAutomation, deleteAutomation, listAutomations, resumeAutomations, runAutomation, updateAutomation } from './automations.js';
+import { createAutomation, deleteAutomation, listAutomations, resumeAutomations, runAutomation, skipNextRun, updateAutomation } from './automations.js';
 import { checkForUpdate, installUpdate, updateView } from './updates.js';
 import { APP_VERSION } from './version.js';
 import { DATA_FLOWS, RETENTION_CHOICES, applySessionPrivacy, dataInventory, eraseEverything, pruneOldData } from './privacy.js';
@@ -233,9 +233,35 @@ export function apiRoutes(app) {
     res.json({ ok: true });
   });
 
+  // Snoozed alerts are left alone by Mark all read and Clear read, so they come back as they were.
+  const AWAKE = '(snoozed_until IS NULL OR snoozed_until <= ?)';
   app.post('/api/notifications/read-all', (req, res) => {
-    db.prepare('UPDATE notifications SET read = 1 WHERE read = 0').run();
+    db.prepare(`UPDATE notifications SET read = 1 WHERE read = 0 AND ${AWAKE}`).run(nowIso());
     res.json({ ok: true });
+  });
+
+  /**
+   * Snoozes one alert: hidden from Alerts for an hour or until 8 am tomorrow (this computer's time), then back as
+   * unread. Only those two choices; the time is worked out here, never taken from the request.
+   */
+  app.post('/api/notifications/:id/snooze', (req, res) => {
+    if (!/^\d{1,12}$/.test(req.params.id)) throw new HttpError(404, 'Alert not found.');
+    const until = req.body?.until;
+    if (until !== 'hour' && until !== 'tomorrow') throw new HttpError(400, 'Snooze for an hour or until tomorrow.');
+    const at = new Date();
+    if (until === 'hour') at.setTime(at.getTime() + 3600_000);
+    else {
+      at.setDate(at.getDate() + 1);
+      at.setHours(8, 0, 0, 0);
+    }
+    const r = db.prepare('UPDATE notifications SET snoozed_until = ?, read = 0 WHERE id = ? AND cleared IS NULL').run(at.toISOString(), Number(req.params.id));
+    if (!r.changes) throw new HttpError(404, 'Alert not found.');
+    res.json({ ok: true, snoozed_until: at.toISOString() });
+  });
+
+  /** Brings every snoozed alert back now. */
+  app.post('/api/notifications/wake', (req, res) => {
+    res.json({ ok: true, woken: Number(db.prepare('UPDATE notifications SET snoozed_until = NULL WHERE snoozed_until IS NOT NULL').run().changes) });
   });
 
   /**
@@ -243,7 +269,7 @@ export function apiRoutes(app) {
    * alert that's raised once per month or per run (a budget warning, say) doesn't come back as new.
    */
   app.delete('/api/notifications/read', (req, res) => {
-    res.json({ ok: true, removed: Number(db.prepare('UPDATE notifications SET cleared = 1 WHERE read = 1 AND cleared IS NULL').run().changes) });
+    res.json({ ok: true, removed: Number(db.prepare(`UPDATE notifications SET cleared = 1 WHERE read = 1 AND cleared IS NULL AND ${AWAKE}`).run(nowIso()).changes) });
   });
 
   app.post('/api/notifications/:id/read', (req, res) => {
@@ -271,6 +297,7 @@ export function apiRoutes(app) {
     if ('assistant_web_search' in body) s.assistant_web_search = Boolean(body.assistant_web_search);
     if ('ratings_steer' in body) s.ratings_steer = Boolean(body.ratings_steer);
     if ('ratings_ask' in body) s.ratings_ask = Boolean(body.ratings_ask);
+    if ('pause_at_ceiling' in body) s.pause_at_ceiling = Boolean(body.pause_at_ceiling);
     if ('assistant_engine' in body) {
       if (!ENGINE_CHOICES.includes(body.assistant_engine)) throw new HttpError(400, 'Choose one of the listed assistants.');
       s.assistant_engine = body.assistant_engine;
@@ -363,6 +390,7 @@ export function apiRoutes(app) {
     res.json({ ok: true });
   });
   app.post('/api/automations/:id/run', (req, res) => res.json(runAutomation(req.params.id)));
+  app.post('/api/automations/:id/skip', (req, res) => res.json(skipNextRun(req.params.id, { undo: req.body?.undo === true })));
 
   // ── Your data ──
   app.get('/api/privacy', (req, res) => res.json({ ...dataInventory(), flows: DATA_FLOWS, retention_choices: RETENTION_CHOICES, settings: getSettings().privacy, desktop_app: Boolean(globalThis.accDesktop) }));

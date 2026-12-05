@@ -136,6 +136,8 @@ const S = {
   ...routeFromHash(),
   taskFilter: TASK_FILTERS.includes(readStore('acc-task-filter')) ? readStore('acc-task-filter') : 'all', // the one you last chose
   projectOpen: readProjectOpen(),
+  selecting: false, // Select mode on Tasks
+  selected: new Set(),
   catalog: null,
   local: null,
   localLoading: null,
@@ -1696,6 +1698,7 @@ const VIEWS = {
         ${tile('Busiest day', t.busiest_day ? fmtNum(t.busiest_day.tokens) : null, t.busiest_day ? `${shortDay(t.busiest_day.day)}, in tokens` : 'No usage yet', { na: 'No usage yet' })}
       </div>
       ${st.week ? weekCard(st.week) : ''}
+      ${activityCard(st.activity)}
       <div class="stats-top">
         <section class="card"><div class="card-head"><h3>Tokens per day</h3>${hasDaily ? '<div class="legend-inline" aria-hidden="true"><span><i></i>Tokens</span><span><i class="line"></i>7-day average</span></div>' : ''}</div>${daily}</section>
         <section class="card"><div class="card-head"><h3>Share of tokens</h3><span class="aside">This month</span></div>${share}</section>
@@ -1719,6 +1722,7 @@ const VIEWS = {
       <div class="task-tools">
         <div class="chips" role="group" aria-label="Filter tasks">${Object.keys(groups).map((k) => `<button class="chip" data-action="task-filter" data-filter="${k}" aria-pressed="${S.taskFilter === k}">${labels[k]} <span class="n num">${groups[k].length}</span></button>`).join('')}</div>
         <input class="input task-search" id="task-search" type="search" placeholder="Search tasks" value="${esc(S.taskQuery ?? '')}" aria-label="Search tasks" autocomplete="off">
+        ${d.demo || !d.tasks.length ? '' : `<button class="btn ghost" data-action="task-select" aria-pressed="${Boolean(S.selecting)}">${ICON.check}${S.selecting ? 'Done selecting' : 'Select'}</button>`}
       </div>
       <section class="card" id="task-list">${taskListHtml(groups, labels)}</section>`;
   },
@@ -1768,7 +1772,8 @@ const VIEWS = {
     const actions = d.demo ? '' : clearing
       ? `<div class="callout warn inline del-confirm" role="group" aria-label="Clear read alerts"><span class="grow">Clear ${plural(read, 'read alert')} from this list? Unread ones stay.</span><button class="btn small danger" data-action="clear-read-alerts">Clear</button><button class="btn small ghost" data-action="clear-read-cancel">Keep</button></div>`
       : `${d.unread ? '<button class="btn" data-action="read-all">Mark all as read</button>' : ''}${read ? `<button class="btn ghost" data-action="clear-read-ask">${ICON.trash}Clear read</button>` : ''}`;
-    return `<div class="page-head"><div><h2>Alerts</h2><p>${d.unread ? `${d.unread} unread` : 'All caught up'} · choose which alerts you get in Settings.</p></div>
+    const snoozed = d.snoozed && !d.demo ? ` · ${plural(d.snoozed, 'snoozed alert')} <button class="link" data-action="wake-alerts">Bring back now</button>` : '';
+    return `<div class="page-head"><div><h2>Alerts</h2><p>${d.unread ? `${d.unread} unread` : 'All caught up'}${snoozed} · choose which alerts you get in Settings.</p></div>
       <div class="form-actions">${actions}</div></div>
       ${seg ? `<div class="task-tools">${seg}</div>` : ''}
       <section class="card">${list.length ? byDay(list, (n) => n.created_at).map(([day, items]) => `<h3 class="day-head">${esc(day)}</h3><div class="rows">${items.map((n) => notifRow(n, d.demo)).join('')}</div>`).join('')
@@ -2031,6 +2036,7 @@ const VIEWS = {
               <div class="field"><label for="s-ceil">Monthly ceiling, all tools ($)</label><input class="input" id="s-ceil" name="monthly_ceiling_usd" type="number" min="0" step="0.01" value="${esc(st.monthly_ceiling_usd ?? '')}" placeholder="None" ${dis}></div>
               <div class="field"><label for="s-warn">Warn at (% of a budget)</label><input class="input" id="s-warn" name="usage_warn_pct" type="number" min="1" max="99" value="${esc(st.usage_warn_pct)}" ${dis}></div>
             </div>
+            <label class="switch"><span><span class="switch-label">Pause automations at the ceiling</span><span class="faint small">When reported spending passes the monthly ceiling, nothing runs on a schedule until you turn automations back on. Once a month: if you turn them back on, they keep running.</span></span><input type="checkbox" name="pause_at_ceiling" ${st.pause_at_ceiling ? 'checked' : ''} ${dis}></label>
             <div class="form-row">
               <div class="field"><label for="s-spike">Unusual spending at (× weekly average)</label><input class="input" id="s-spike" name="spike_multiplier" type="number" min="1.2" max="20" step="0.1" value="${esc(st.spike_multiplier)}" ${dis}></div>
               <div class="field"><label for="s-sync">Sync API tools every (minutes)</label><input class="input" id="s-sync" name="sync_minutes" type="number" min="5" max="1440" value="${esc(st.sync_minutes)}" ${dis}></div>
@@ -2206,17 +2212,128 @@ function taskListHtml(groups, labels) {
   if (q) list = list.filter((t) => [t.name, t.tool_name, t.description, t.step, t.error, t.runner_label, t.note, ...(t.rated?.why ?? []).map((x) => RATE_REASONS[x])].some((v) => v && String(v).toLowerCase().includes(q)));
   const count = q && list.length ? `<p class="faint small search-count">${list.length} of ${plural(total, 'task')}</p>` : '';
   // To rate: Good and Not good right in the list, so you can go down it without opening each task.
-  const rateHere = S.taskFilter === 'torate' && !d.demo;
+  const rateHere = S.taskFilter === 'torate' && !d.demo && !S.selecting;
+  const sel = S.selecting && !d.demo;
   const row = (t) => {
+    if (sel) return `<div class="sel-line ${S.selected?.has(t.id) ? 'on' : ''}"><label class="sel-box"><input type="checkbox" data-select-task="${t.id}" ${S.selected?.has(t.id) ? 'checked' : ''} aria-label="Select ${esc(t.name)}"></label>${taskRow(t)}</div>`;
     const r = rateHere ? t.rate ?? S.rateKept?.get(String(t.id)) : null;
     return r ? `<div class="notif-rated">${taskRow(t)}<div class="notif-rate">${rateRow(t.id, r.part, r.engine, r.engine_label, r.current)}</div></div>` : taskRow(t);
   };
-  if (list.length) return `${count}<div class="rows">${list.map(row).join('')}</div>`;
+  const top = `${sel ? selectBar(list) : ''}${S.taskFilter === 'failed' && !q ? failureInsights(list) : ''}`;
+  if (list.length) return `${top}${count}<div class="rows">${list.map(row).join('')}</div>`;
   if (q) return emptyBlock('No matching tasks', `Nothing ${S.taskFilter === 'all' ? '' : `in ${labels[S.taskFilter]?.toLowerCase()} `}matches “${S.taskQuery.trim()}”.`);
   return d.tasks.length
     ? S.taskFilter === 'torate' ? emptyBlock('Nothing waiting for your rating', 'Every finished task here has your Good or Not good.')
       : S.taskFilter === 'notgood' ? emptyBlock('Nothing rated Not good', 'Tasks you rate Not good, in any part, are listed here with what was wrong.') : emptyBlock(`No ${labels[S.taskFilter]?.toLowerCase() ?? ''} tasks`, 'Try another filter.')
     : emptyBlock('No tasks yet', 'Connect Claude Code, Codex, Gemini or GitHub Copilot to see their sessions, have your scripts report tasks, or start an assistant or AI team task.');
+}
+
+/** Selects or unselects one task in Select mode, keeping focus where it was. */
+function toggleSelected(id) {
+  const onBox = document.activeElement?.dataset?.selectTask != null;
+  S.selected.has(id) ? S.selected.delete(id) : S.selected.add(id);
+  S.selDelete = false;
+  refreshTaskList();
+  $(onBox ? `[data-select-task="${id}"]` : `#task-list [data-action="open-task"][data-id="${id}"]`)?.focus();
+}
+
+/** What you asked a task to do, without the "Folder: …" line an AI team adds to it (the folder is its own field). */
+const askedOf = (t) => String(t.description ?? '').replace(/\n\nFolder: [^\n]*$/, '');
+
+/** Redraws the task list in place (search, selecting), keeping the rest of the page. */
+function refreshTaskList() {
+  const box = $('#task-list');
+  if (!box || !S.data) return;
+  const { groups, labels } = taskGroups(S.data);
+  box.innerHTML = taskListHtml(groups, labels);
+}
+
+/**
+ * Select mode on Tasks: what's selected and what you can do with it. Delete asks first and leaves out sessions and
+ * work that's still going, which can't be deleted here.
+ */
+function selectBar(list) {
+  const ids = new Set(S.data.tasks.map((t) => t.id));
+  for (const id of S.selected) if (!ids.has(id)) S.selected.delete(id);
+  const picked = S.data.tasks.filter((t) => S.selected.has(t.id));
+  const n = picked.length;
+  const deletable = picked.filter((t) => t.controls.includes('delete')).length;
+  const allShown = list.length && list.every((t) => S.selected.has(t.id));
+  if (S.selDelete && deletable) {
+    return `<div class="sel-bar callout err inline" role="group" aria-label="Delete selected tasks"><span class="grow">Delete ${plural(deletable, 'task')} with ${deletable === 1 ? 'its' : 'their'} results? It can’t be undone.${deletable < n ? ` ${n - deletable} of those selected can’t be deleted (sessions and work still going) and stay.` : ''}</span>
+      <button class="btn small danger" data-action="sel-delete">Delete</button><button class="btn small ghost" data-action="sel-delete-cancel">Keep</button></div>`;
+  }
+  return `<div class="sel-bar" role="group" aria-label="Selected tasks"><span class="grow small"><b class="num">${n}</b> selected</span>
+    <button class="btn small ghost" data-action="sel-all">${allShown ? 'Select none' : `Select all ${list.length} shown`}</button>
+    <button class="btn small" data-action="sel-pin" data-pin="1" ${n ? '' : 'disabled'}>${ICON.pin}Pin</button>
+    <button class="btn small" data-action="sel-pin" data-pin="0" ${n ? '' : 'disabled'}>Unpin</button>
+    <button class="btn small danger-ghost" data-action="sel-delete-ask" ${deletable ? '' : 'disabled'} title="${deletable ? '' : 'Sessions and work still going can’t be deleted'}">${ICON.trash}Delete</button></div>`;
+}
+
+/**
+ * Above the Failed list: which AI or tool most of the failures came from and the errors that keep coming back, from
+ * the failed tasks listed. Errors are matched on their first line with numbers left out, and shown as written.
+ */
+function failureInsights(list) {
+  const failed = list.filter((t) => t.status === 'failed');
+  if (failed.length < 2) return '';
+  const top = (key) => {
+    const m = new Map();
+    for (const t of failed) {
+      const k = key(t);
+      if (!k) continue;
+      const cur = m.get(k.id) ?? { n: 0, label: k.label };
+      cur.n++;
+      m.set(k.id, cur);
+    }
+    return [...m.values()].sort((a, b) => b.n - a.n).slice(0, 3);
+  };
+  const who = top((t) => ({ id: t.runner_label ?? t.tool_name, label: t.runner_label ?? t.tool_name }));
+  const why = top((t) => {
+    const line = String(t.error ?? '').split('\n')[0].trim();
+    return line ? { id: line.toLowerCase().replace(/\d+/g, '#').slice(0, 120), label: line.length > 140 ? `${line.slice(0, 139)}…` : line } : null;
+  }).filter((x) => x.n > 1);
+  const li = (x) => `<li><span class="num">${x.n}×</span><span class="min0">${esc(x.label)}</span></li>`;
+  return `<div class="fail-insights"><div><h4>Where they failed</h4><ul>${who.map(li).join('')}</ul></div>
+    <div><h4>Errors that came back</h4>${why.length ? `<ul>${why.map(li).join('')}</ul>` : '<p class="faint small">Each failure had a different error.</p>'}</div>
+    <p class="fine">From the ${plural(failed.length, 'failed task')} listed.</p></div>`;
+}
+
+/**
+ * The last 12 weeks of finished work, a day per square, darker for busier days (one hue, never a rainbow). Each square
+ * says its day and counts; the line under it sums it up.
+ */
+function activityCard(days) {
+  if (!days?.length) return '';
+  const total = days.reduce((a, d) => a + d.completed + d.failed, 0);
+  const max = Math.max(1, ...days.map((d) => d.completed + d.failed));
+  const level = (n) => (n ? Math.max(1, Math.ceil((4 * n) / max)) : 0);
+  const long = (day) => new Date(`${day}T00:00:00Z`).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const wd = (day) => new Date(`${day}T00:00:00Z`).toLocaleDateString([], { weekday: 'short', timeZone: 'UTC' });
+  const weeks = Math.ceil(days.length / 7);
+  const cells = days.map((d, i) => {
+    const n = d.completed + d.failed;
+    const label = `${long(d.day)}: ${n ? `${d.completed} finished${d.failed ? `, ${d.failed} failed` : ''}` : 'nothing'}`;
+    return `<span class="heat-cell h${level(n)}" style="grid-column:${2 + Math.floor(i / 7)};grid-row:${2 + (i % 7)}" role="img" aria-label="${esc(label)}" title="${esc(label)}"></span>`;
+  }).join('');
+  // Month names over the week a month starts in; weekday names down the side (every other one, to keep it light).
+  let month = '';
+  const heads = Array.from({ length: weeks }, (_, w) => {
+    const m = new Date(`${days[w * 7].day}T00:00:00Z`).toLocaleDateString([], { month: 'short', timeZone: 'UTC' });
+    const show = m !== month;
+    month = m;
+    return show ? `<span class="heat-month" style="grid-column:${2 + w};grid-row:1">${esc(m)}</span>` : '';
+  }).join('');
+  const side = [0, 2, 4, 6].map((r) => `<span class="heat-day" style="grid-row:${2 + r}">${esc(wd(days[r].day))}</span>`).join('');
+  const active = days.filter((d) => d.completed + d.failed).length;
+  const busiest = days.reduce((a, b) => (b.completed + b.failed > a.completed + a.failed ? b : a));
+  const sum = total
+    ? `${plural(total, 'task')} finished or failed on ${plural(active, 'day')}. Busiest: ${long(busiest.day)}, with ${busiest.completed + busiest.failed}.`
+    : 'Nothing finished here in the last 12 weeks yet.';
+  return `<section class="card activity"><div class="card-head"><h3>Activity</h3><span class="aside">Last 12 weeks · work your AIs ran here</span></div>
+    <div class="heat-wrap"><div class="heat" style="grid-template-columns:auto repeat(${weeks}, var(--heat-size))">${heads}${side}${cells}</div>
+      <div class="heat-legend" aria-hidden="true"><span class="faint small">Less</span>${[0, 1, 2, 3, 4].map((l) => `<span class="heat-cell h${l}"></span>`).join('')}<span class="faint small">More</span></div></div>
+    <p class="fine">${esc(sum)} Days are in UTC, like the rest of Statistics.</p></section>`;
 }
 
 /** Retention deletes old work as soon as it's set, so say how much first. Resolves true to go ahead. */
@@ -3000,7 +3117,12 @@ function autoCard(a) {
     : a.done ? '<span class="faint">None: it ran once. Edit it to give it a new time.</span>'
       : !a.enabled || !a.next_run_at ? '<span class="faint">Paused</span>'
         : d.automations_paused ? `<span class="faint" title="${esc(when(a.next_run_at))}">Paused with all automations</span>`
-          : `<span title="${esc(when(a.next_run_at))}">${esc(when(a.next_run_at))}</span>`;
+          : `<span title="${esc(when(a.next_run_at))}">${esc(when(a.next_run_at))}</span>${a.skipped ? ' <span class="tag">One run skipped</span>' : ''}`;
+  // A repeating automation that's on can skip its next run (and take that back).
+  const canSkip = !d.demo && !a.manual && !a.done && a.enabled && a.next_run_at && !d.automations_paused && a.schedule?.every !== 'once';
+  const skip = !canSkip ? '' : a.skipped
+    ? `<button class="btn small ghost" data-action="skip-run" data-id="${a.id}" data-undo="1" title="Run at its usual next time again">Don’t skip</button>`
+    : `<button class="btn small ghost" data-action="skip-run" data-id="${a.id}" title="Leave out its next run; it runs the time after">${ICON.chevron}Skip next run</button>`;
   return `<section class="card auto ${a.enabled && !a.done && !(d.automations_paused && !a.manual) ? '' : 'off'}">
     <div class="auto-head">
       <span class="auto-ico">${ICON[a.mode === 'team' ? 'team' : a.mode === 'compare' ? 'chat' : 'repeat']}</span>
@@ -3020,6 +3142,7 @@ function autoCard(a) {
       ${confirm
         ? `<span class="small err-text">Delete this automation? Tasks it already ran stay.</span><button class="btn small danger" data-action="confirm-delete-automation" data-id="${a.id}">Delete</button><button class="btn small ghost" data-action="cancel-delete-automation">Keep</button>`
         : `<button class="btn small" data-action="run-automation" data-id="${a.id}" ${dis || (d.engine ? '' : 'disabled')}>${ICON.play}Run now</button>
+           ${skip}
            ${a.run_ids?.length ? `<button class="btn small ghost" data-action="automation-history" data-id="${a.id}">${ICON.clock}History <span class="num faint">${a.run_ids.length}</span></button>` : ''}
            <button class="btn small ghost" data-action="edit-automation" data-id="${a.id}" ${dis}>${ICON.pencil}Edit</button>
            <button class="btn small ghost icon-btn" data-action="delete-automation" data-id="${a.id}" aria-label="Delete ${esc(a.name)}" title="Delete" ${dis}>${ICON.trash}</button>`}
@@ -3448,8 +3571,12 @@ async function openTask(id, { refresh = false } = {}) {
       : `<span class="retry-with"><button class="btn" data-action="task-retry" data-id="${t.id}">Run again</button>
           <select class="input" id="retry-engine" aria-label="Which AI runs it again"><option value="">${esc(S.data.engine_choice === 'auto' ? 'Automatic picks the AI' : 'With the same AI')}</option>
           ${S.data.engines.filter((x) => x.ready && (!t.folder || x.kind === 'cli')).map((x) => `<option value="${x.id}">With ${esc(x.label)}${x.id === t.runner ? ' (this time too)' : ''}</option>`).join('')}</select></span>`;
+  // Reuse what you asked: change it before running it again, or keep it as a saved prompt (an automation you run).
+  const reuse = !t.controls.includes('retry') || !t.description ? ''
+    : `${t.team?.mode === 'compare' ? '' : `<button class="btn ghost" data-action="task-edit-again" data-id="${t.id}">${ICON.pencil}Edit and run again</button>`}
+      <button class="btn ghost" data-action="task-to-automation" data-id="${t.id}">${ICON.repeat}Save as automation</button>`;
   const removing = S.confirmTaskDelete === t.id;
-  const gone = ['this task', t.has_result && 'its result', t.changes && 'its list of changed files'].filter(Boolean);
+  const gone =['this task', t.has_result && 'its result', t.changes && 'its list of changed files'].filter(Boolean);
   const del = !t.controls.includes('delete') || S.data.demo ? ''
     : removing ? `<div class="callout err inline del-confirm"><span class="grow">Delete ${gone.length > 1 ? `${gone.slice(0, -1).join(', ')} and ${gone.at(-1)}` : gone[0]}? It can’t be undone.${t.folder ? ' The files in its folder stay as they are.' : ''}</span>
         <button class="btn small danger" data-action="confirm-task-delete" data-id="${t.id}">Delete</button><button class="btn small ghost" data-action="cancel-task-delete">Keep</button></div>`
@@ -3461,7 +3588,7 @@ async function openTask(id, { refresh = false } = {}) {
       : `<p class="muted small">This is a ${esc(t.tool_name)} session on this computer, read from its logs. ${t.resume_why ? `${esc(t.resume_why)} ` : ''}Open ${esc(t.tool_name)} to continue it.</p>`
     : mine && !S.data.demo
       ? `<div class="form-actions">${t.controls.includes('cancel') ? `<button class="btn danger" data-action="task-cancel" data-id="${t.id}">Cancel task</button>` : ''}
-        ${again}${removing ? '' : del}</div>${removing ? del : ''}`
+        ${again}${reuse}${removing ? '' : del}</div>${removing ? del : ''}`
       : `<div class="form-actions"><button class="btn" disabled>Pause</button><button class="btn" disabled>Cancel</button><button class="btn" disabled>Restart</button>${removing ? '' : del}</div>${removing ? del : ''}
        <p class="faint small">${esc(t.tool_name)} doesn’t offer task controls through this app. Stop or restart the task where it runs.</p>`;
   openPanel(t.name, `
@@ -3751,6 +3878,11 @@ function notifRow(n, demo) {
         <div class="status-ico s-${esc(n.severity)}">${ICON[SEVERITY_ICON[n.severity] ?? 'info']}</div>
         <div class="row-main"><div class="row-title">${n.read ? '' : '<span class="new-dot" aria-label="Unread"></span>'}${esc(n.title)}</div><div class="row-sub">${esc(n.body)}</div></div>
         <div class="row-time">${esc(rel(n.created_at))}</div></button>`;
+  return demo ? notifTask(n, row, demo) : `<div class="notif-line">${notifTask(n, row, demo)}<details class="snooze"><summary class="btn small ghost icon-btn" aria-label="Snooze ${esc(n.title)}" title="Snooze">${ICON.clock}</summary>
+    <div class="snooze-menu" role="group" aria-label="Snooze until"><button class="btn small ghost" data-action="snooze-alert" data-id="${n.id}" data-until="hour">For an hour</button><button class="btn small ghost" data-action="snooze-alert" data-id="${n.id}" data-until="tomorrow">Until 8 am tomorrow</button></div></details></div>`;
+}
+
+function notifTask(n, row, demo) {
   // The task an alert is about, if it's still here: a link to it, and for finished work, how it was.
   if (!n.task_id || demo) return row;
   const r = n.rate;
@@ -4261,7 +4393,7 @@ const FORMS = {
     }
   },
   async alerts(fd) {
-    await api('/api/settings', { method: 'PUT', body: { ...fd, monthly_ceiling_usd: numOrNull(fd.monthly_ceiling_usd) } });
+    await api('/api/settings', { method: 'PUT', body: { ...fd, monthly_ceiling_usd: numOrNull(fd.monthly_ceiling_usd), pause_at_ceiling: fd.pause_at_ceiling === 'on' } });
     toast('Settings saved');
     await load({ force: true });
   },
@@ -4609,7 +4741,92 @@ const ACTIONS = {
   'set-theme': (el) => setTheme(el.dataset.theme),
   ask: (el) => askAssistant(el.dataset.prompt),
   'ask-here': (el) => sendChat(el.dataset.prompt),
-  'open-task': (el) => openTask(el.dataset.id),
+  'open-task': (el) => {
+    // In Select mode a row on Tasks selects rather than opens.
+    if (S.selecting && S.page === 'tasks' && el.closest('#task-list')) return toggleSelected(Number(el.dataset.id));
+    openTask(el.dataset.id);
+  },
+  'task-select'() {
+    S.selecting = !S.selecting;
+    S.selected = new Set();
+    S.selDelete = false;
+    renderPage();
+    $('[data-action="task-select"]')?.focus();
+  },
+  'sel-all'() {
+    const { groups } = taskGroups(S.data);
+    const list = groups[S.taskFilter] ?? groups.all;
+    const q = (S.taskQuery ?? '').trim();
+    // Only what's shown: with a search, the rows that match it.
+    const shown = q ? [...document.querySelectorAll('#task-list [data-select-task]')].map((x) => Number(x.dataset.selectTask)) : list.map((t) => t.id);
+    const all = shown.length && shown.every((id) => S.selected.has(id));
+    for (const id of shown) all ? S.selected.delete(id) : S.selected.add(id);
+    refreshTaskList();
+    $('[data-action="sel-all"]')?.focus();
+  },
+  async 'sel-pin'(el) {
+    const pinned = el.dataset.pin === '1';
+    const ids = [...S.selected];
+    el.disabled = true;
+    let failed = 0;
+    for (const id of ids) await api(`/api/tasks/${id}/pin`, { method: 'PUT', body: { pinned } }).catch(() => failed++);
+    toast(`${pinned ? 'Pinned' : 'Unpinned'} ${plural(ids.length - failed, 'task')}${failed ? `; ${failed} couldn’t be changed` : ''}`);
+    await load({ force: true });
+  },
+  'sel-delete-ask'() {
+    S.selDelete = true;
+    refreshTaskList();
+    $('[data-action="sel-delete-cancel"]')?.focus();
+  },
+  'sel-delete-cancel'() {
+    S.selDelete = false;
+    refreshTaskList();
+    $('[data-action="sel-delete-ask"]')?.focus();
+  },
+  async 'sel-delete'(el) {
+    const picked = S.data.tasks.filter((t) => S.selected.has(t.id) && t.controls.includes('delete'));
+    el.disabled = true;
+    let done = 0;
+    for (const t of picked) {
+      try {
+        await api(`/api/tasks/${t.id}`, { method: 'DELETE' });
+        done++;
+        S.selected.delete(t.id);
+      } catch { /* counted below */ }
+    }
+    S.selDelete = false;
+    toast(`Deleted ${plural(done, 'task')}${done < picked.length ? `; ${picked.length - done} couldn’t be deleted` : ''}`);
+    await load({ force: true });
+  },
+  async 'snooze-alert'(el) {
+    await api(`/api/notifications/${el.dataset.id}/snooze`, { method: 'POST', body: { until: el.dataset.until } });
+    toast(el.dataset.until === 'hour' ? 'Snoozed for an hour. It comes back unread.' : 'Snoozed until 8 am tomorrow. It comes back unread.');
+    await load({ force: true });
+  },
+  async 'wake-alerts'() {
+    const r = await api('/api/notifications/wake', { method: 'POST' });
+    toast(`Brought back ${plural(r.woken, 'alert')}`);
+    await load({ force: true });
+  },
+  async 'skip-run'(el) {
+    el.disabled = true;
+    const undo = el.dataset.undo === '1';
+    const a = await api(`/api/automations/${el.dataset.id}/skip`, { method: 'POST', body: { undo } });
+    toast(undo ? `It runs at its usual time again: ${when(a.next_run_at)}` : `Skipped. It next runs ${when(a.next_run_at)}`);
+    await load({ force: true });
+    $(`[data-action="skip-run"][data-id="${a.id}"]`)?.focus();
+  },
+  'task-edit-again'(el) {
+    const t = S.data.tasks.find((x) => x.id === Number(el.dataset.id));
+    if (!t) return;
+    if (t.team) openTeamTask({ goal: askedOf(t), folder: t.folder ?? '' });
+    else openNewTask({ name: t.name, instructions: askedOf(t), folder: t.folder ?? '' });
+  },
+  'task-to-automation'(el) {
+    const t = S.data.tasks.find((x) => x.id === Number(el.dataset.id));
+    if (!t) return;
+    openAutomation({ name: t.name.slice(0, 80), prompt: askedOf(t), mode: t.team ? (t.team.mode === 'compare' ? 'compare' : 'team') : 'task', folder: t.folder ?? null, schedule: { every: 'manual' } });
+  },
   'ask-task'(el) {
     const t = S.data.tasks.find((x) => x.id === Number(el.dataset.id));
     closeModal();
@@ -5595,6 +5812,7 @@ async function onClick(e) {
 async function onChange(e) {
   const el = e.target;
   const act = el.dataset.actionChange;
+  if (el.dataset.selectTask != null) return toggleSelected(Number(el.dataset.selectTask));
   if (act === 'toggle-demo') return toggleDemo();
   if (act === 'cloud-stats') {
     el.disabled = true;
@@ -5830,6 +6048,16 @@ async function boot() {
     });
     document.addEventListener('submit', onSubmit);
     document.addEventListener('change', onChange);
+    // An open Snooze menu closes when you click elsewhere or press Escape.
+    const closeSnooze = (keep) => document.querySelectorAll('details.snooze[open]').forEach((x) => x !== keep && x.removeAttribute('open'));
+    document.addEventListener('click', (e) => closeSnooze(e.target.closest?.('details.snooze')), true);
+    document.addEventListener('keydown', (e) => {
+      const open = e.key === 'Escape' && document.querySelector('details.snooze[open]');
+      if (!open) return;
+      e.stopPropagation();
+      open.removeAttribute('open');
+      open.querySelector('summary')?.focus();
+    }, true);
     // How long a working step has been at it, in an open task panel, kept current between refreshes.
     setInterval(() => {
       for (const el of document.querySelectorAll('[data-since]')) {

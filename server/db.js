@@ -188,6 +188,8 @@ addColumns('assistant_threads', [['engine', 'TEXT'], ['route', 'TEXT']]);
 addColumns('automations', [['folder', 'TEXT']]);
 //   notifications.cleared: 1 once you've cleared it from Alerts (kept, hidden, so it isn't raised again).
 addColumns('notifications', [['cleared', 'INTEGER']]);
+//   notifications.snoozed_until: hidden from Alerts until then (you snoozed it); it comes back unread.
+addColumns('notifications', [['snoozed_until', 'TEXT']]);
 //   tasks.pinned: 1 for a task you pinned (listed first, kept by the retention clean-up); tasks.note: your own note on it,
 //   never sent to an AI.
 addColumns('tasks', [['pinned', 'INTEGER'], ['note', 'TEXT']]);
@@ -296,6 +298,10 @@ export const DEFAULT_SETTINGS = {
   desktop: { keep_running: false, open_at_login: false, notifications: true, check_updates: true, shortcut: 'off', quiet: 'off' },
   // Automations: true stops every scheduled run until it's turned off again (automations.js).
   automations_paused: false,
+  // Pause every automation when reported spending passes the monthly ceiling (alerts.js). Once per month: resume
+  // and they keep running. ceiling_paused_month remembers the month it last did so.
+  pause_at_ceiling: false,
+  ceiling_paused_month: null,
   // Your data (privacy.js): delete finished work older than this many days (0 keeps it), whether sessions from AI apps
   // on this computer are listed, and whether they're named after their first message.
   privacy: { retention_days: 0, read_sessions: true, session_titles: true },

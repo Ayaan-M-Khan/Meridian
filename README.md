@@ -82,7 +82,7 @@ The desktop app keeps its data in `%APPDATA%\Meridian\data`. It syncs, raises al
   - **Ctrl+Tab** and **Ctrl+Shift+Tab** go to the next and previous tab, **Alt+1** to **Alt+9** to a tab by its place, and **Left** and **Right** move between the buttons of a filter row.
   - **?** lists every shortcut. In the palette, **>** also finds each Settings section ("Settings: Backup"), **Close other tabs**, **Mark all alerts as read**, **Clear read alerts…** and downloads of your ratings or AI usage as CSV.
 - **Settings** starts with **On this page** links to each section.
-- **Alerts** are grouped by day, with **All** and **Unread**, **Mark all as read**, and **Clear read** (it asks first; unread alerts stay, and a cleared alert isn't raised again as new). A task's finished alert has **Open task**. The window's title counts unread alerts.
+- **Alerts** are grouped by day, with **All** and **Unread**, **Mark all as read**, and **Clear read** (it asks first; unread alerts stay, and a cleared alert isn't raised again as new). A task's finished alert has **Open task**. **Snooze** (the clock on an alert) hides one for an hour or until 8 am tomorrow; it comes back unread, and **Bring back now** returns every snoozed alert at once. The window's title counts unread alerts.
 - **Downloads as CSV** (usage, ratings) put a ' before any cell that starts like a spreadsheet formula, so a tool or task name can't run as one.
 
 Build the installer:
@@ -230,6 +230,10 @@ With a folder, you can give the team a **check command**, such as `npm test`, `p
 - **Pin** a task in its panel to list it first on Tasks (with a **Pinned** filter, and first in the palette) and keep it when the clean-up in Privacy & data removes old work.
 - **Your note** in a task's panel is for anything you want to remember about it (up to 4,000 characters; Ctrl+Enter saves). The row shows its first line and the Tasks search finds it. Notes stay on this computer and in your backups, and are never sent to an AI: the assistant's view of your tasks leaves them out.
 - **Save report** saves the whole task as a Markdown file: what it was, who ran it and when, why that AI, your note, each step of an AI team, the result, the files it changed and how you rated it.
+- **Select** on Tasks ticks several tasks at once (click rows or their boxes, or **Select all shown**) to pin, unpin or delete them together. Delete asks first and leaves out sessions and work still going.
+- **Edit and run again** opens a new task with this one's request filled in, to change before you start it. **Save as automation** keeps the request as a saved prompt you run from Automations or Ctrl+P, or give it a schedule.
+- **What's failing:** the **Failed** filter opens with where the failures came from and the errors that came back more than once.
+- **Ctrl+P finds your notes** too, marked "Your note". The palette's search stays on this computer and isn't sent to an AI.
 - **The command bar remembers:** press **Up** in it to bring back what you asked before (the last 30, on this computer, forgotten when you sign out). It never replaces something you've started typing.
 
 ## What a task changed
@@ -265,8 +269,9 @@ The **Automations** page keeps prompts that run:
 Each one runs as an assistant task or an AI team task (either optionally in a project folder) or Ask all. An assistant task with a git repository's folder can, for example, commit and push your notes every evening; it runs as a git task (see **Git work**).
 
 - Every run goes through smart routing, shows up in Tasks with live progress, and alerts you when it finishes, like a task you start yourself.
-- **Run now** tries one straight away; its switch pauses one without deleting it.
+- **Run now** tries one straight away; its switch pauses one without deleting it. **Skip next run** leaves out just the next one (it runs the time after, and the card says a run is skipped); **Don't skip** takes that back.
 - **Pause all** stops every scheduled run until you resume, for example while you're travelling or saving your plans' usage. Runs that come due in between are skipped, not caught up, and a one-time run whose time passed is turned off with a note. Saved prompts and Run now still work.
+- **Pause automations at the ceiling** (Settings → Budgets) does the same by itself when reported spending passes your monthly ceiling, with an alert saying so. It does it once a month: turn automations back on and they keep running.
 - **History** on its card lists its runs, newest first (the latest 50 the app still has), with how each went, how long it took and how you rated it, and a line on how they went overall ("9 of 10 finished runs succeeded · usually takes 3 min").
 - Runs happen while the app is open or in the tray. A run that was due while the app was closed is skipped and noted, instead of starting late or several times at once.
 - The overview's **Up next** lists the next runs. Start from one of the ideas on the page or write your own.
@@ -311,6 +316,7 @@ The **Statistics** page fits on about one screen:
 
 - A strip of this month's totals: tokens, requests, AI runs, AI team tasks and the busiest day.
 - **Your week:** the last 7 days next to the 7 before: work your AIs finished (and how much failed), sessions in your AI apps, automation runs, your ratings, tokens and reported spend, which AI did the work, and what you said was wrong most. **Copy as Markdown** puts it on the clipboard for notes or a message, with figures only, no task names or results.
+- **Activity:** the last 12 weeks of work your AIs ran here, a square per day, darker for busier days (one color, lighter to darker). Each square says its day and how many finished and failed.
 - Tokens per day for 30 days with a 7-day average, and each tool's share of this month's tokens.
 - How each AI did on the work it ran here: success rate, typical time, how often its work passed the first review, approvals it gave, and how you rated its work.
 - What your ratings taught Automatic: for each kind of work, how far your ratings lean it toward or away from each AI, what you said was wrong most, and your latest ratings, each a link to what you rated. See all lists every rating, newest first, filtered by AI, kind of work or Good and Not good, removes any one (with Undo), and downloads them as CSV. Above them, recent work waiting for your rating.

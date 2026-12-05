@@ -45,15 +45,15 @@ export function searchEverything(query) {
   const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   const results = [];
 
-  const tasks = db.prepare(`SELECT t.id, t.name, t.kind, t.status, t.runner, t.description, t.result, t.error, t.detail, t.updated_at, i.name AS tool_name
+  const tasks = db.prepare(`SELECT t.id, t.name, t.kind, t.status, t.runner, t.description, t.result, t.error, t.detail, t.note, t.updated_at, i.name AS tool_name
     FROM tasks t JOIN integrations i ON i.id = t.integration_id
     WHERE t.name LIKE ? ESCAPE '\\' OR t.description LIKE ? ESCAPE '\\' OR t.result LIKE ? ESCAPE '\\' OR t.error LIKE ? ESCAPE '\\'
-      OR (t.runner = 'team' AND t.detail LIKE ? ESCAPE '\\')
-    ORDER BY t.updated_at DESC LIMIT 25`).all(like, like, like, like, like);
+      OR t.note LIKE ? ESCAPE '\\' OR (t.runner = 'team' AND t.detail LIKE ? ESCAPE '\\')
+    ORDER BY t.updated_at DESC LIMIT 25`).all(like, like, like, like, like, like);
   for (const t of tasks) {
     let where = null;
     let text = null;
-    for (const [w, v] of [['Name', t.name], ['Result', t.result], [t.kind === 'session' ? 'Session' : 'Instructions', t.description], ['Error', t.error]]) {
+    for (const [w, v] of [['Name', t.name], ['Result', t.result], [t.kind === 'session' ? 'Session' : 'Instructions', t.description], ['Error', t.error], ['Your note', t.note]]) {
       const s = snippet(v, q);
       if (s) {
         where = w;
