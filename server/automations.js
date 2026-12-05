@@ -12,6 +12,8 @@ import { db, getSettings, notify } from './db.js';
 import { startClaudeTask } from './runner.js';
 import { cleanFolder, startTeamTask } from './team.js';
 import { HttpError, nowIso } from './util.js';
+import { mainRateable, ratingOf } from './ratings.js';
+import { adapters } from './adapters/index.js';
 
 export const MODES = { task: 'Assistant task', team: 'AI team', compare: 'Ask all' };
 export const EVERY = ['manual', 'once', 'hour', 'day', 'weekday', 'week'];
@@ -98,14 +100,17 @@ function row(id) {
 
 const view = (r) => {
   const schedule = JSON.parse(r.schedule);
-  const last = r.last_task_id ? db.prepare('SELECT id, status, finished_at FROM tasks WHERE id = ?').get(r.last_task_id) : null;
+  const last = r.last_task_id ? db.prepare('SELECT id, status, finished_at, runner, detail, category FROM tasks WHERE id = ?').get(r.last_task_id) : null;
+  // Its last run, once finished: the part to rate on the card, who did it, and your rating of it so far.
+  const main = last?.status === 'completed' ? mainRateable(last) : null;
+  const rate = main ? { ...main, engine_label: adapters[main.engine]?.engine?.label ?? (main.engine === 'claude-api' ? 'Claude API' : main.engine), current: ratingOf(last.id, main.part, main.engine) } : null;
   return {
     id: r.id, name: r.name, prompt: r.prompt, mode: r.mode, mode_label: MODES[r.mode], folder: r.folder ?? null, schedule, schedule_text: describeSchedule(schedule),
     manual: schedule.every === 'manual',
     // A one-time automation that has had its run: kept, with its result, until you delete it or give it a new time.
     done: schedule.every === 'once' && !r.enabled && Boolean(r.last_run_at) && !(localTime(schedule.date, schedule.at) > new Date()),
     enabled: Boolean(r.enabled), next_run_at: r.enabled ? r.next_run_at : null, last_run_at: r.last_run_at, last_error: r.last_error,
-    last_task: last ? { id: last.id, status: last.status, finished_at: last.finished_at } : null, created_at: r.created_at,
+    last_task: last ? { id: last.id, status: last.status, finished_at: last.finished_at, rate } : null, created_at: r.created_at,
   };
 };
 

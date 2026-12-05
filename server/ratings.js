@@ -175,6 +175,18 @@ export function undoRemove(token) {
 /** The part a waiting task asks about: Ask all's combined answer, an AI team's work, or the result. */
 const MAIN_PART = ['combined', 'builder', 'result'];
 
+/** The one part of a finished task to ask about, with who did it, or null. */
+export function mainRateable(t) {
+  const can = rateable(t);
+  return MAIN_PART.map((p) => can.find((x) => x.part === p)).find(Boolean) ?? null;
+}
+
+/** Your rating of one part of a task: { value, reason } or null. */
+export function ratingOf(taskId, part, engine) {
+  const r = db.prepare('SELECT value, reason FROM ratings WHERE task_id = ? AND part = ? AND engine = ?').get(Number(taskId), part, engine);
+  return r ? { value: r.value, reason: r.reason } : null;
+}
+
 /**
  * Finished work from the last two weeks that you haven't rated at all, newest first: what to ask about on Statistics.
  * Empty when you've turned off "Ask me to rate recent work".
@@ -187,8 +199,7 @@ export function waitingForRating(limit = 3) {
     WHERE status = 'completed' AND finished_at >= ? AND NOT EXISTS (SELECT 1 FROM ratings WHERE ratings.task_id = tasks.id)
     ORDER BY finished_at DESC, id DESC LIMIT 60`).all(since);
   for (const t of rows) {
-    const can = rateable(t);
-    const main = MAIN_PART.map((p) => can.find((x) => x.part === p)).find(Boolean);
+    const main = mainRateable(t);
     if (main) out.push({ task_id: t.id, title: t.name, finished_at: t.finished_at, part: main.part, engine: main.engine });
     if (out.length >= limit) break;
   }

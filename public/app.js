@@ -2368,6 +2368,21 @@ function paletteItems() {
     for (const th of (S.chat.loaded ? S.chat.threads : S.palThreads).slice(0, 30)) items.push({ kind: 'chat', label: th.title, hint: 'Conversation', icon: ICON.chat, run: () => openConversation(th.id) });
   }
   if (real) cmd('New automation', () => openAutomation({}), { icon: ICON.repeat });
+  const toRate = real ? d.tasks.filter((t) => t.to_rate).length : 0;
+  if (toRate) {
+    cmd(`Rate finished work (${toRate})`, () => {
+      S.taskFilter = 'torate';
+      const focusFilter = () => $('[data-action="task-filter"][data-filter="torate"]')?.focus();
+      if (location.hash === '#tasks') {
+        renderPage();
+        focusFilter();
+      } else {
+        // After the page's own hashchange handler has drawn Tasks.
+        window.addEventListener('hashchange', focusFilter, { once: true });
+        location.hash = '#tasks';
+      }
+    }, { icon: ICON.thumb, hint: 'Tasks you haven’t rated' });
+  }
   if (real && (d.automations ?? []).some((a) => !a.manual)) cmd(d.automations_paused ? 'Resume automations' : 'Pause all automations', () => ACTIONS['pause-automations']({}), { icon: d.automations_paused ? ICON.play : ICON.pause });
   if (real) cmd('Connect a tool', () => openAddTool(), { icon: ICON.plus });
   cmd('Refresh', () => load({ force: true }), { icon: ICON.refresh });
@@ -2781,6 +2796,7 @@ function autoCard(a) {
       <div><dt>Next run</dt><dd>${next}</dd></div>
       <div><dt>Last run</dt><dd>${last ? `<button class="link" data-action="open-task" data-id="${last.id}">${esc(lastStatus?.label ?? last.status)} · ${esc(rel(a.last_run_at))}</button>` : a.last_run_at ? esc(rel(a.last_run_at)) : '<span class="faint">Not yet</span>'}</dd></div>
     </dl>
+    ${last?.rate && !d.demo ? `<div class="auto-rate">${rateRow(last.id, last.rate.part, last.rate.engine, last.rate.engine_label, last.rate.current)}</div>` : ''}
     ${a.last_error ? `<div class="callout warn small">${esc(a.last_error)}</div>` : ''}
     <div class="auto-actions">
       ${confirm
@@ -3505,6 +3521,11 @@ function noteTaskRated(id, ratings) {
   t.rated = up || down ? { up, down } : null;
   t.to_rate = !t.rated && t.status === 'completed';
   S.tasksStale = true;
+  // An automation whose last run this was shows the same rating on its card.
+  for (const a of S.data.automations ?? []) {
+    const r = a.last_task?.id === t.id ? a.last_task.rate : null;
+    if (r) r.current = ratings?.[`${r.part}:${r.engine}`] ?? null;
+  }
 }
 
 /** Redraws a Good / Not good row after a change, with focus back on the same button. Returns the rating now. */

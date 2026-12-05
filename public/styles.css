@@ -1813,3 +1813,7 @@ pre.check-out { margin-top: 8px; max-height: 280px; overflow: auto; white-space:
 .row-rated.poor { color: var(--err); }
 .row-rated.poor svg { transform: rotate(180deg); }
 .row-rated.mixed { color: var(--warn); }
+
+/* 1.22: rate an automation's last run on its card. */
+.auto-rate .rate-row { margin-top: 2px; }
+.auto-rate .rate-row > span:first-child { flex-basis: 100%; }
