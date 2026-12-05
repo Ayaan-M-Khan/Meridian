@@ -1817,3 +1817,9 @@ pre.check-out { margin-top: 8px; max-height: 280px; overflow: auto; white-space:
 /* 1.22: rate an automation's last run on its card. */
 .auto-rate .rate-row { margin-top: 2px; }
 .auto-rate .rate-row > span:first-child { flex-basis: 100%; }
+/* Alerts: a finished task's alert with Good / Not good under it, lined up with its text. */
+.notif-rated { border-bottom: 1px solid var(--border-sub); }
+.notif-rated:last-child { border-bottom: 0; }
+.notif-rated > .row { border-bottom: 0; padding-bottom: 6px; }
+.notif-rate { padding: 0 0 11px 42px; }
+.notif-rate .rate-row { margin-top: 0; }

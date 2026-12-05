@@ -4,7 +4,7 @@ import { estimate, pastDurations, progressHistory } from './eta.js';
 import { listEngines } from './engine-list.js';
 import { ROLES, lineupView, recentFolders, resumePoint, teamView } from './team.js';
 import { CATEGORIES } from './router.js';
-import { listAutomations } from './automations.js';
+import { finishedRate, listAutomations } from './automations.js';
 import { updateView } from './updates.js';
 import { resumeInfo } from './projects.js';
 import { rateable } from './ratings.js';
@@ -107,7 +107,15 @@ export function buildState(now = new Date()) {
   const feed = db
     .prepare(`SELECT e.id, e.kind, e.message, e.created_at, i.name AS tool_name FROM events e LEFT JOIN integrations i ON i.id = e.integration_id ORDER BY e.id DESC LIMIT 40`)
     .all();
-  const notifications = db.prepare('SELECT id, kind, severity, title, body, read, created_at FROM notifications ORDER BY id DESC LIMIT 100').all();
+  // A "finished" notice for one of your tasks carries the task and, once it completed, the part to rate right there.
+  // The dedupe key ("mine:<task id>:<finished at>") is what ties the notice to its task; it isn't sent on.
+  const taskForRate = db.prepare('SELECT id, status, finished_at, runner, detail, category FROM tasks WHERE id = ?');
+  const notifications = db.prepare('SELECT id, kind, severity, title, body, read, created_at, dedupe_key FROM notifications ORDER BY id DESC LIMIT 100').all()
+    .map(({ dedupe_key, ...n }) => {
+      const m = (n.kind === 'my_task_done' || n.kind === 'task_completed') && /^(?:mine|done):(\d+):/.exec(dedupe_key ?? '');
+      const t = m ? taskForRate.get(Number(m[1])) : null;
+      return t ? { ...n, task_id: t.id, rate: finishedRate(t) } : n;
+    });
 
   const history = progressHistory(tasks.filter((t) => t.status === 'running' && t.kind !== 'session').map((t) => t.id));
   const durations = pastDurations(tasks.filter((t) => t.kind !== 'session'));

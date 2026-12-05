@@ -98,12 +98,23 @@ function row(id) {
   return r;
 }
 
+/**
+ * The part of a finished task to ask about (Ask all's combined answer, an AI team's work, or the result), who did it,
+ * and your rating of it so far; null for work that failed, was stopped or is still going. Used on automation cards and
+ * on the Alerts page's "finished" notices.
+ */
+export function finishedRate(t) {
+  const main = t?.status === 'completed' ? mainRateable(t) : null;
+  if (!main) return null;
+  const engine_label = adapters[main.engine]?.engine?.label ?? (main.engine === 'claude-api' ? 'Claude API' : main.engine);
+  return { ...main, engine_label, current: ratingOf(t.id, main.part, main.engine) };
+}
+
 const view = (r) => {
   const schedule = JSON.parse(r.schedule);
   const last = r.last_task_id ? db.prepare('SELECT id, status, finished_at, runner, detail, category FROM tasks WHERE id = ?').get(r.last_task_id) : null;
   // Its last run, once finished: the part to rate on the card, who did it, and your rating of it so far.
-  const main = last?.status === 'completed' ? mainRateable(last) : null;
-  const rate = main ? { ...main, engine_label: adapters[main.engine]?.engine?.label ?? (main.engine === 'claude-api' ? 'Claude API' : main.engine), current: ratingOf(last.id, main.part, main.engine) } : null;
+  const rate = last ? finishedRate(last) : null;
   return {
     id: r.id, name: r.name, prompt: r.prompt, mode: r.mode, mode_label: MODES[r.mode], folder: r.folder ?? null, schedule, schedule_text: describeSchedule(schedule),
     manual: schedule.every === 'manual',

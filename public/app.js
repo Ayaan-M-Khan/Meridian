@@ -1630,10 +1630,7 @@ const VIEWS = {
     const d = S.data;
     return `<div class="page-head"><div><h2>Alerts</h2><p>${d.unread ? `${d.unread} unread` : 'All caught up'} · choose which alerts you get in Settings.</p></div>
       ${d.unread && !d.demo ? '<button class="btn" data-action="read-all">Mark all as read</button>' : ''}</div>
-      <section class="card">${d.notifications.length ? `<div class="rows">${d.notifications.map((n) => `<button class="row ${n.read ? 'read' : ''}" data-action="read-notif" data-id="${n.id}">
-        <div class="status-ico s-${esc(n.severity)}">${ICON[SEVERITY_ICON[n.severity] ?? 'info']}</div>
-        <div class="row-main"><div class="row-title">${n.read ? '' : '<span class="new-dot" aria-label="Unread"></span>'}${esc(n.title)}</div><div class="row-sub">${esc(n.body)}</div></div>
-        <div class="row-time">${esc(rel(n.created_at))}</div></button>`).join('')}</div>` : emptyBlock('No alerts yet', 'Failed tasks, budget warnings and connection problems show up here.')}</section>`;
+      <section class="card">${d.notifications.length ? `<div class="rows">${d.notifications.map((n) => notifRow(n, d.demo)).join('')}</div>` : emptyBlock('No alerts yet', 'Failed tasks, budget warnings and connection problems show up here.')}</section>`;
   },
 
   map() {
@@ -3502,6 +3499,16 @@ function toolRatingsCard(engine) {
     </div></section>`;
 }
 
+/** One alert. A "finished" alert for work that completed asks how it was, under the alert itself (not inside its button). */
+function notifRow(n, demo) {
+  const row = `<button class="row ${n.read ? 'read' : ''}" data-action="read-notif" data-id="${n.id}">
+        <div class="status-ico s-${esc(n.severity)}">${ICON[SEVERITY_ICON[n.severity] ?? 'info']}</div>
+        <div class="row-main"><div class="row-title">${n.read ? '' : '<span class="new-dot" aria-label="Unread"></span>'}${esc(n.title)}</div><div class="row-sub">${esc(n.body)}</div></div>
+        <div class="row-time">${esc(rel(n.created_at))}</div></button>`;
+  const r = n.rate;
+  return r && !demo ? `<div class="notif-rated">${row}<div class="notif-rate">${rateRow(n.task_id, r.part, r.engine, r.engine_label, r.current)}</div></div>` : row;
+}
+
 function rateRow(taskId, part, engine, label, current) {
   const v = current?.value ?? 0;
   const data = `data-id="${esc(String(taskId))}" data-part="${esc(part)}" data-engine="${esc(engine)}"`;
@@ -3513,6 +3520,10 @@ function rateRow(taskId, part, engine, label, current) {
 
 /** Keeps a task's row in Tasks in step with its ratings (the To rate filter and the thumb in its row). */
 function noteTaskRated(id, ratings) {
+  // An automation whose last run this was, and the task's "finished" alerts, show the same rating.
+  const same = (r) => { if (r) r.current = ratings?.[`${r.part}:${r.engine}`] ?? null; };
+  for (const a of S.data?.automations ?? []) if (String(a.last_task?.id) === String(id)) same(a.last_task.rate);
+  for (const n of S.data?.notifications ?? []) if (String(n.task_id) === String(id)) same(n.rate);
   const t = S.data?.tasks?.find((x) => String(x.id) === String(id));
   if (!t) return;
   const vals = Object.values(ratings ?? {});
@@ -3521,11 +3532,6 @@ function noteTaskRated(id, ratings) {
   t.rated = up || down ? { up, down } : null;
   t.to_rate = !t.rated && t.status === 'completed';
   S.tasksStale = true;
-  // An automation whose last run this was shows the same rating on its card.
-  for (const a of S.data.automations ?? []) {
-    const r = a.last_task?.id === t.id ? a.last_task.rate : null;
-    if (r) r.current = ratings?.[`${r.part}:${r.engine}`] ?? null;
-  }
 }
 
 /** Redraws a Good / Not good row after a change, with focus back on the same button. Returns the rating now. */
