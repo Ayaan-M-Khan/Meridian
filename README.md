@@ -119,6 +119,8 @@ Notes:
 - **Antigravity** changes MCP permissions only in your global settings, which the app leaves alone. So in the chat it gets a read-only snapshot of your dashboard instead of the app's functions: it answers questions but can't change anything. It takes part in the AI team fully.
 - **Perplexity** has no sign-in other apps can use and no command-line app, so it stays tracked by hand. The old "track by hand" entries for Claude, ChatGPT, Gemini, Cursor and Copilot still work for tools you added before; their pages offer the sign-in version.
 
+Each connected tool's card on **AI Tools** shows how its recent syncs went (for example "19 of the last 20 syncs worked · usually 1.4 s"), from its last 20. It turns amber when any of them failed, so a flaky connection shows before it stops working.
+
 Signing in to claude.ai, chatgpt.com or gemini.google.com directly from this app isn't possible: none of them offers sign-in for other apps. Going through their own command-line apps is the supported way to use your account here. These run on your computer with your own account, for your own use.
 
 ## The assistant
@@ -232,6 +234,7 @@ With a folder, you can give the team a **check command**, such as `npm test`, `p
 - **Your note** in a task's panel is for anything you want to remember about it (up to 4,000 characters; Ctrl+Enter saves). The row shows its first line and the Tasks search finds it. Notes stay on this computer and in your backups, and are never sent to an AI: the assistant's view of your tasks leaves them out.
 - **Save report** saves the whole task as a Markdown file: what it was, who ran it and when, why that AI, your note, each step of an AI team, the result, the files it changed and how you rated it.
 - **Tags** in a task's panel (up to 5, like "client-a" or "release") show on its row, and a **Tags** row on Tasks shows just the tasks with one. **Remind me** in the same place sends an alert (and a Windows notification in the desktop app) in an hour, in 3 hours, tomorrow at 9 am or next Monday at 9 am. Tags and reminders stay on this computer and are never sent to an AI.
+- With a tag picked on Tasks, **Rename** changes it on every task that has it, and **Remove from all** takes it off them. Tags that differ only in case count as one. **Reminders** on the same row shows the tasks with a reminder set, and the next ones are listed under **Up next** in the Explorer. Ctrl+P finds tasks by their tags too.
 - **Select** on Tasks ticks several tasks at once (click rows or their boxes, or **Select all shown**) to pin, unpin or delete them together. Delete asks first and leaves out sessions and work still going.
 - With tasks selected, **Add tag** tags them all, and **Compare** (with two selected) shows their results side by side, with who ran each and how long it took.
 - **Edit and run again** opens a new task with this one's request filled in, to change before you start it. **Save as automation** keeps the request as a saved prompt you run from Automations or Ctrl+P, or give it a schedule.
@@ -274,6 +277,7 @@ Each one runs as an assistant task or an AI team task (either optionally in a pr
 - Every run goes through smart routing, shows up in Tasks with live progress, and alerts you when it finishes, like a task you start yourself.
 - **Run now** tries one straight away; its switch pauses one without deleting it. **Skip next run** leaves out just the next one (it runs the time after, and the card says a run is skipped); **Don't skip** takes that back.
 - **When a run completes, then run** (in an automation's form) chains another automation after it, for example a report and then a check of the report. Only completed runs set it off, never while automations are paused, at most 5 in a row, and a chain can't loop back round. **Duplicate** (the copy button on a card) opens a copy to change.
+- Each card shows how its last 10 runs went and how long one usually takes. A repeating automation whose last 3 runs all failed is turned off, with an alert, so it doesn't keep running and failing; turn it back on once you've looked at why. One you run yourself is never turned off.
 - **Pause all** stops every scheduled run until you resume, for example while you're travelling or saving your plans' usage. Runs that come due in between are skipped, not caught up, and a one-time run whose time passed is turned off with a note. Saved prompts and Run now still work.
 - **Pause automations at the ceiling** (Settings → Budgets) does the same by itself when reported spending passes your monthly ceiling, with an alert saying so. It does it once a month: turn automations back on and they keep running.
 - **History** on its card lists its runs, newest first (the latest 50 the app still has), with how each went, how long it took and how you rated it, and a line on how they went overall ("9 of 10 finished runs succeeded · usually takes 3 min").
@@ -322,6 +326,8 @@ The **Statistics** page fits on about one screen:
 - **Your week:** the last 7 days next to the 7 before: work your AIs finished (and how much failed), sessions in your AI apps, automation runs, your ratings, tokens and reported spend, which AI did the work, and what you said was wrong most. **Copy as Markdown** puts it on the clipboard for notes or a message, with figures only, no task names or results.
 - **Activity:** the last 12 weeks of work your AIs ran here, a square per day, darker for busier days (one color, lighter to darker). Each square says its day and how many finished and failed.
 - **CSV** on Activity saves those 84 days as a spreadsheet file.
+- **By tag** shows each of your tags with how many tasks have it, how many finished and failed, and when one was last updated. Pick a tag to see its tasks.
+- **CSV** on Alerts saves every alert in the list as a spreadsheet file, and **Save as Markdown** in Compare saves the two results side by side.
 - Tokens per day for 30 days with a 7-day average, and each tool's share of this month's tokens.
 - How each AI did on the work it ran here: success rate, typical time, how often its work passed the first review, approvals it gave, and how you rated its work.
 - What your ratings taught Automatic: for each kind of work, how far your ratings lean it toward or away from each AI, what you said was wrong most, and your latest ratings, each a link to what you rated. See all lists every rating, newest first, filtered by AI, kind of work or Good and Not good, removes any one (with Undo), and downloads them as CSV. Above them, recent work waiting for your rating.

@@ -1950,3 +1950,15 @@ section.card[id^="set-"]:focus-visible { outline: 2px solid var(--accent); outli
 .auto-meta dd svg { width: 12px; height: 12px; vertical-align: -1px; margin-right: 4px; color: var(--text-3); }
 .auto-actions .auto-icons { display: inline-flex; gap: 4px; margin-left: auto; }
 .auto-actions .auto-icons .icon-btn { margin-left: 0; }
+
+/* 1.32: managing tags, the reminders filter, saving a comparison */
+.tag-manage { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.tag-manage .input { width: 150px; padding-block: 4px; }
+.tag-manage svg { width: 12px; height: 12px; }
+.remind-chip { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; }
+.remind-chip svg { width: 12px; height: 12px; }
+.cmp-actions { margin-top: 14px; justify-content: flex-end; }
+td .tag-chip { cursor: pointer; }
+.tool-conn { display: flex; align-items: center; gap: 6px; margin-top: 6px; min-width: 0; }
+.tool-conn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool-conn svg { width: 12px; height: 12px; flex: none; }

@@ -128,6 +128,16 @@ function runRatings(automationId) {
   return out;
 }
 
+/** Its last 10 finished runs: how many completed, and how long a completed one usually takes (the median). Null: none yet. */
+function runRecord(automationId) {
+  const runs = db.prepare(`SELECT t.status, t.started_at, t.finished_at FROM automation_runs ar JOIN tasks t ON t.id = ar.task_id
+    WHERE ar.automation_id = ? AND t.status IN ('completed', 'failed') ORDER BY ar.task_id DESC LIMIT 10`).all(automationId);
+  if (!runs.length) return null;
+  const ms = runs.filter((t) => t.status === 'completed' && t.started_at && t.finished_at)
+    .map((t) => Date.parse(t.finished_at) - Date.parse(t.started_at)).filter((x) => x >= 0).sort((a, b) => a - b);
+  return { completed: runs.filter((t) => t.status === 'completed').length, of: runs.length, typical_ms: ms.length ? ms[Math.floor(ms.length / 2)] : null };
+}
+
 const view = (r) => {
   const schedule = JSON.parse(r.schedule);
   const last = r.last_task_id ? db.prepare('SELECT id, status, finished_at, runner, detail, category FROM tasks WHERE id = ?').get(r.last_task_id) : null;
@@ -143,6 +153,7 @@ const view = (r) => {
     // You skipped its next run: the one it would have had from now is earlier than the one it has.
     skipped: Boolean(r.enabled && r.next_run_at && schedule.every !== 'once' && schedule.every !== 'manual' && (nextRun(schedule)?.toISOString() ?? '') < r.next_run_at),
     run_ratings: runRatings(r.id),
+    run_record: runRecord(r.id),
     // Chained: the automation that runs when one of this one's runs completes.
     then: (() => { const t = r.then_id ? db.prepare('SELECT id, name FROM automations WHERE id = ?').get(r.then_id) : null; return t ? { id: t.id, name: t.name } : null; })(),
     // Its runs Meridian still has, newest first (the latest 50), for its History.
@@ -174,7 +185,7 @@ const CHAIN_MAX = 5; // automations one finished run can set off in a row
  * "Then run": when one of this automation's runs completes, another automation starts. null removes it. Refused when
  * it would come back round to this one (a loop) or the chain would be longer than CHAIN_MAX.
  */
-function setChain(id, thenId) {
+export function setChain(id, thenId) {
   if (thenId == null) {
     db.prepare('UPDATE automations SET then_id = NULL WHERE id = ?').run(Number(id));
     return;
@@ -221,6 +232,27 @@ function runChained(taskId, t) {
   });
 }
 finishedHooks.push(runChained);
+
+export const FAIL_LIMIT = 3;
+/**
+ * A repeating automation whose last FAIL_LIMIT runs all failed is turned off, with an alert and a note on its card, so
+ * it doesn't keep spending on runs that fail. Turning it back on clears the note. Stopped runs don't count.
+ */
+function stopAfterFailures(taskId, t) {
+  if (t.status !== 'failed') return;
+  const a = db.prepare('SELECT a.* FROM automation_runs ar JOIN automations a ON a.id = ar.automation_id WHERE ar.task_id = ?').get(Number(taskId));
+  if (!a?.enabled) return;
+  const every = JSON.parse(a.schedule).every;
+  if (every === 'manual' || every === 'once') return;
+  const before = db.prepare(`SELECT t.status FROM automation_runs ar JOIN tasks t ON t.id = ar.task_id
+    WHERE ar.automation_id = ? AND ar.task_id != ? AND t.status IN ('completed', 'failed') ORDER BY ar.task_id DESC LIMIT ?`).all(a.id, Number(taskId), FAIL_LIMIT - 1);
+  if (before.length < FAIL_LIMIT - 1 || before.some((r) => r.status !== 'failed')) return;
+  db.prepare('UPDATE automations SET enabled = 0, next_run_at = NULL, last_error = ? WHERE id = ?')
+    .run(`Turned off after ${FAIL_LIMIT} failed runs in a row. Look at the last one, then turn it back on.`, a.id);
+  notify({ kind: 'my_task_done', severity: 'err', title: `Automation turned off: ${a.name}`,
+    body: `Its last ${FAIL_LIMIT} runs failed, so it won’t run again until you turn it back on.`, dedupe: `auto-off:${a.id}:${taskId}` });
+}
+finishedHooks.push(stopAfterFailures);
 
 export function updateAutomation(id, patch) {
   const cur = row(id);

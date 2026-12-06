@@ -10,6 +10,15 @@ import { resumeInfo } from './projects.js';
 import { isRateReason, rateable } from './ratings.js';
 import { lastNDays, nowIso, rowTokens, storedTags, startOfUtcMonth, sumField, sumNullable, utcDay } from './util.js';
 
+/** A tool's recent syncs: how many of the last ones worked, how long one usually takes (median), and the last failure. */
+function syncRecord(id) {
+  const rows = db.prepare('SELECT at, ok, ms FROM sync_log WHERE integration_id = ? ORDER BY id DESC').all(id);
+  if (!rows.length) return null;
+  const ms = rows.filter((r) => r.ok).map((r) => r.ms).sort((a, b) => a - b);
+  return { ok: rows.filter((r) => r.ok).length, of: rows.length, typical_ms: ms.length ? ms[Math.floor(ms.length / 2)] : null, last_fail_at: rows.find((r) => !r.ok)?.at ?? null };
+}
+
+
 const ACTIVE_WINDOW_MS = 15 * 60_000;
 
 const sumTokens = (rows) => sumNullable(rows.map(rowTokens));
@@ -157,6 +166,7 @@ export function buildState(now = new Date()) {
       status: !i.enabled ? 'disabled' : a?.sync ? i.status : 'tracked',
       last_sync_at: i.last_sync_at,
       last_error: i.last_error,
+      sync_record: a?.sync ? syncRecord(i.id) : null,
       data_refreshed_at: i.data_refreshed_at,
       secret_hint: i.secret_hint,
       has_ingest: Boolean(i.ingest_hash),

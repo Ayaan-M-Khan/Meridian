@@ -10,7 +10,7 @@ import { db, tx, getSettings, setRaw, addEvent } from './db.js';
 import { adapters } from './adapters/index.js';
 import { encrypt } from './crypto.js';
 import { HttpError, NOTE_MAX, nowIso, storedTags } from './util.js';
-import { cleanSchedule, nextRun } from './automations.js';
+import { cleanSchedule, nextRun, setChain } from './automations.js';
 import { PARTS, REASONS, forgetRatings, rateable } from './ratings.js';
 
 export const BACKUP_FORMAT = 'ai-command-center-backup';
@@ -33,7 +33,7 @@ export function makeBackup(appVersion = null) {
     ratings: db.prepare('SELECT * FROM ratings ORDER BY at').all(),
     assistant_threads: db.prepare('SELECT * FROM assistant_threads ORDER BY id').all(),
     notifications: db.prepare('SELECT id, kind, severity, title, body, dedupe_key, read, created_at FROM notifications ORDER BY id DESC LIMIT 500').all(),
-    automations: db.prepare('SELECT id, name, prompt, mode, folder, schedule, enabled, created_at FROM automations ORDER BY id').all(),
+    automations: db.prepare('SELECT id, name, prompt, mode, folder, schedule, enabled, then_id, created_at FROM automations ORDER BY id').all(),
   };
 }
 
@@ -156,6 +156,8 @@ export function restoreBackup(b, { keep = [] } = {}) {
     restoreRatings(arr(b.ratings, 'ratings'), now);
     insertRows('notifications', arr(b.notifications, 'alerts'));
     db.prepare('DELETE FROM automations').run();
+    const newId = new Map(); // id in the backup → id it was restored as
+    const chains = [];
     for (const a of arr(b.automations, 'automations')) {
       try {
         if (!['task', 'team', 'compare'].includes(a.mode)) continue;
@@ -163,11 +165,21 @@ export function restoreBackup(b, { keep = [] } = {}) {
         const next = a.enabled ? nextRun(schedule)?.toISOString() ?? null : null;
         // One that only runs when you start it has no next time; a one-time one whose time has passed comes back off.
         const enabled = a.enabled && (schedule.every === 'manual' || next) ? 1 : 0;
-        db.prepare('INSERT INTO automations(name, prompt, mode, folder, schedule, enabled, next_run_at, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?)')
+        const { lastInsertRowid } = db.prepare('INSERT INTO automations(name, prompt, mode, folder, schedule, enabled, next_run_at, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?)')
           .run(String(a.name).slice(0, 80), String(a.prompt).slice(0, 4000), a.mode, a.mode !== 'compare' && typeof a.folder === 'string' ? a.folder : null,
             JSON.stringify(schedule), enabled, enabled ? next : null, a.created_at ?? now);
+        if (Number.isInteger(a.id)) newId.set(a.id, Number(lastInsertRowid));
+        if (Number.isInteger(a.then_id)) chains.push([Number(lastInsertRowid), a.then_id]);
       } catch {
         /* skip a malformed automation rather than fail the whole restore */
+      }
+    }
+    // "Then run" links come back pointing at the restored ids, with the same loop and length checks as when you set one.
+    for (const [id, oldThen] of chains) {
+      try {
+        if (newId.has(oldThen)) setChain(id, newId.get(oldThen));
+      } catch {
+        /* a link that would loop or run too long is left off */
       }
     }
     if (b.settings && typeof b.settings === 'object') {

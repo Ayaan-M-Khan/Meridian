@@ -24,6 +24,8 @@ export function demoStats(now = new Date()) {
     },
     // Sample activity: made-up counts, quieter at weekends.
     activity: lastNDays(84, now).map((day, i) => { const wk = [0, 6].includes(new Date(day + 'T12:00:00Z').getUTCDay()); return { day, completed: wk ? i % 3 === 0 ? 1 : 0 : 1 + ((i * 7) % 5), failed: !wk && i % 9 === 4 ? 1 : 0 }; }),
+    // Sample tags: made-up counts.
+    tags: [{ tag: 'website', tasks: 4, completed: 3, failed: 0, last_at: ago(60) }, { tag: 'release', tasks: 3, completed: 2, failed: 1, last_at: ago(60) }, { tag: 'billing', tasks: 2, completed: 1, failed: 0, last_at: ago(9) }],
     totals: { tokens_mtd: 167_500_000, requests_mtd: 40_016, runs_mtd: 46, success_pct: 91.3, team_runs: 9, team_median_ms: 11 * 60_000, busiest_day: busiest },
     share: [
       { id: 7, name: 'Claude Code', adapter: 'claude-code', vendor: 'Anthropic', tokens: 96_200_000, share: 57.4 },
@@ -185,6 +187,8 @@ export function demoState(now = new Date()) {
     notes: adapters[adapter].notes,
     has_ingest: adapters[adapter].kind !== 'local',
     last_error: null, data_refreshed_at: null, secret_hint: null, last_sync_at: null,
+    // Sample connection record: made-up figures.
+    sync_record: adapters[adapter].sync ? { ok: adapters[adapter].kind === 'local' ? 20 : 19, of: 20, typical_ms: adapters[adapter].kind === 'local' ? 180 : 1400, last_fail_at: adapters[adapter].kind === 'local' ? null : ago(26 * 60) } : null,
     active: false, current_activity: null, last_activity_at: null, last_usage_day: null,
     cost_mtd: null, cost_today: null, tokens_mtd: null, tokens_today: null,
     input_tokens_mtd: null, output_tokens_mtd: null, requests_mtd: null, budget_usd: null, budget_pct: null,
@@ -233,6 +237,7 @@ export function demoState(now = new Date()) {
     base(5, 'copilot-cli', 'GitHub Copilot', { status: 'ok', version: '1.0.2', account: { email: null, user: 'octo-dev', plan: null, method: 'GitHub account', org: null }, last_sync_at: ago(1) }),
     base(6, 'anthropic', 'Claude API (side project)', {
       status: 'error', secret_hint: 'sk-ant-…09bd', last_sync_at: ago(31),
+      sync_record: { ok: 14, of: 20, typical_ms: 1600, last_fail_at: ago(31) },
       last_error: 'Anthropic rejected the key. Use an Admin API key (sk-ant-admin…); regular API keys cannot read usage.',
     }),
   ];
@@ -381,7 +386,7 @@ export function demoState(now = new Date()) {
       { id: 2, name: 'Morning AI news', prompt: 'What changed in AI tools and models in the last day that matters for a developer? Keep it to five bullets.', mode: 'compare', mode_label: 'Ask all', schedule: { every: 'weekday', at: '08:30' }, schedule_text: 'Every weekday at 08:30', enabled: true, next_run_at: nextRun({ every: 'weekday', at: '08:30' }, now).toISOString(), last_run_at: ago(60 * 10), last_error: null, last_task: null, created_at: ago(60 * 24 * 12) },
       { id: 4, name: 'Release checklist', prompt: 'Go through the release checklist for the website: changelog, version number, broken links and the build. List anything that isn’t ready.', mode: 'task', mode_label: 'Assistant task', folder: 'C:\\Users\\alex\\projects\\website', schedule: { every: 'manual' }, schedule_text: 'When you run it', manual: true, done: false, enabled: true, next_run_at: null, last_run_at: ago(60 * 24 * 2), last_error: null, last_task: null, created_at: ago(60 * 24 * 20) },
       { id: 3, name: 'Tidy the project README', prompt: 'Review the README for accuracy and fix anything out of date.', mode: 'team', mode_label: 'AI team', folder: 'C:\\Users\\alex\\projects\\website', schedule: { every: 'week', at: '17:00', day: 5 }, schedule_text: 'Every Friday at 17:00', enabled: false, next_run_at: null, last_run_at: null, last_error: null, last_task: null, created_at: ago(60 * 24 * 3) },
-    ].map((a) => ({ run_ratings: { good: 0, poor: 0, to_rate: 0 }, run_ids: a.last_task ? [a.last_task.id] : [], skipped: false, then: a.id === 4 ? { id: 3, name: 'Tidy the project README' } : null, ...a })),
+    ].map((a) => ({ run_ratings: { good: 0, poor: 0, to_rate: 0 }, run_record: a.last_task ? { completed: 9, of: 10, typical_ms: 6 * 60_000 } : null, run_ids: a.last_task ? [a.last_task.id] : [], skipped: false, then: a.id === 4 ? { id: 3, name: 'Tidy the project README' } : null, ...a })),
     engines: [
       { id: 'claude-code', label: 'Claude Code', via: 'your Claude account', vendor: 'Anthropic', kind: 'cli', integration_id: 7, ready: true, reason: null },
       { id: 'claude-api', label: 'Claude API', via: 'your Claude API key', vendor: 'Anthropic', kind: 'api', integration_id: null, ready: false, reason: 'Add a Claude API key in Settings.' },

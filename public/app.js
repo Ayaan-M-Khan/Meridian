@@ -598,6 +598,14 @@ function openShortcuts() {
   openPanel('Keyboard shortcuts', `<dl class="shortcuts">${SHORTCUTS.map(([k, what]) => `<dt>${keys(k)}</dt><dd>${esc(what)}</dd>`).join('')}</dl>`, { center: true });
 }
 
+/** How a tool's recent syncs went: "19 of the last 20 worked · usually 1.4 s · last failed 1d ago". */
+function syncRecordText(t) {
+  const r = t.sync_record;
+  const ms = r.typical_ms == null ? null : r.typical_ms < 1000 ? `${r.typical_ms} ms` : `${(r.typical_ms / 1000).toFixed(1)} s`;
+  const what = t.kind === 'local' ? 'checks' : 'syncs';
+  return [r.of > 1 ? `${r.ok} of the last ${r.of} ${what} worked` : r.ok ? `Its last ${what.slice(0, -1)} worked` : `Its last ${what.slice(0, -1)} failed`, ms && `usually ${ms}`, r.last_fail_at && r.ok ? `last failed ${rel(r.last_fail_at)}` : null].filter(Boolean).join(' · ');
+}
+
 /** The explorer's Running and Up next sections. */
 function updateExplorer() {
   const d = S.data;
@@ -609,7 +617,9 @@ function updateExplorer() {
     ? running.map((t) => `<button class="wb-item" data-action="open-task" data-id="${t.id}" title="${esc(`${t.name} · ${t.tool_name}`)}"><span class="nav-dot d-ok pulse"></span><span class="wb-item-name">${esc(t.name)}</span><span class="wb-item-meta">${t.progress != null && t.kind !== 'session' ? `${Math.round(t.progress)}%` : t.kind === 'session' ? 'live' : ''}</span></button>`).join('')
     : '<div class="wb-empty">Nothing running</div>';
   const autos = d.automations_paused ? [] : (d.automations ?? []).filter((a) => a.enabled && a.next_run_at).sort((a, b) => a.next_run_at.localeCompare(b.next_run_at));
+  const reminders = d.tasks.filter((t) => t.remind_at).sort((a, b) => a.remind_at.localeCompare(b.remind_at)).slice(0, 3);
   const items = [
+    ...reminders.map((t) => `<button class="wb-item" data-action="open-task" data-id="${t.id}" title="${esc(`Reminder: ${t.name} · ${when(t.remind_at)}`)}">${ICON.bell}<span class="wb-item-name">${esc(t.name)}</span><span class="wb-item-meta">${esc(rel(t.remind_at))}</span></button>`),
     ...d.upcoming.slice(0, 3).map((t) => `<button class="wb-item" data-action="open-task" data-id="${t.id}" title="${esc(t.name)}">${ICON.clock}<span class="wb-item-name">${esc(t.name)}</span><span class="wb-item-meta">${esc(t.status)}</span></button>`),
     ...autos.slice(0, 4).map((a) => `<a class="wb-item" href="#automations" title="${esc(`${a.name} · ${a.schedule_text}`)}">${ICON.repeat}<span class="wb-item-name">${esc(a.name)}</span><span class="wb-item-meta">${esc(rel(a.next_run_at))}</span></a>`),
   ];
@@ -1453,6 +1463,7 @@ const VIEWS = {
         </dl>
         ${t.budget_usd ? `<div class="meter flat"><div class="meter-top"><span class="muted">Monthly budget</span><b>${t.budget_pct == null ? '<span class="faint">No cost data</span>' : `${esc(fmtPct(t.budget_pct))} of ${esc(fmtUsd(t.budget_usd))}`}</b></div>${bar(t.budget_pct ?? 0, barCls(t.budget_pct ?? 0, warnAt))}</div>` : ''}
         <div class="tool-activity">${activity}</div>
+        ${t.sync_record ? `<div class="tool-conn small ${t.sync_record.ok < t.sync_record.of ? 'warn-text' : 'faint'}" title="${esc(syncRecordText(t))}">${ICON.refresh}<span>${esc(syncRecordText(t))}</span></div>` : ''}
         <div class="tool-foot"><span>${esc(last)}</span><span class="go">Open ${ICON.chevron}</span></div>
       </a>`;
     };
@@ -1540,6 +1551,7 @@ const VIEWS = {
           <dt>Spend</dt><dd>${or(fmtUsd(t.cost_mtd), t.kind === 'local' ? 'Included in plan' : 'Not available')}</dd>
           <dt>Budget</dt><dd>${t.budget_usd ? `${esc(fmtUsd(t.budget_usd))}${t.budget_pct != null ? ` · ${esc(fmtPct(t.budget_pct))} used` : ''}` : '<span class="faint">Not set</span>'}</dd>
           ${t.can_sync ? `<dt>Last ${t.kind === 'local' ? 'check' : 'sync'}</dt><dd>${or(t.last_sync_at && when(t.last_sync_at), 'Not yet')}</dd>` : ''}
+          ${t.sync_record ? `<dt>Connection</dt><dd>${esc(syncRecordText(t))}</dd>` : ''}
           ${t.data_refreshed_at && t.kind === 'api' ? `<dt>Data complete to</dt><dd>${esc(when(t.data_refreshed_at))}</dd>` : ''}
         </dl></section>`}
       </div>
@@ -1600,7 +1612,7 @@ const VIEWS = {
       <section class="card"><div class="card-head"><h3>By model</h3><span class="aside">This month</span></div>
         ${models ? `<div class="table-wrap"><table><thead><tr><th>Model</th><th class="r">Tokens</th><th class="r">Spend</th><th class="r">Requests</th></tr></thead><tbody>${models}</tbody></table></div>` : emptyBlock('No model data', 'Per-model figures come from API tools and AI apps on this computer.')}
         <p class="fine">OpenAI reports cost per day without a model split, so its models show tokens but no spend.</p></section>
-      ${synced.length ? `<section class="card"><div class="card-head"><h3>Data freshness</h3></div><div class="rows">${synced.map((t) => `<div class="row">${logo(t, 'xs')}<div class="row-main"><div class="row-title">${esc(t.name)}</div><div class="row-sub">${t.last_sync_at ? `${t.kind === 'local' ? 'Logs read' : 'Synced'} ${esc(rel(t.last_sync_at))}` : 'Not synced yet'}${t.data_refreshed_at && t.kind === 'api' ? ` · provider data complete up to ${esc(when(t.data_refreshed_at))}` : ''}</div></div>${pill(toolStatus(t).cls, toolStatus(t).label)}</div>`).join('')}</div>
+      ${synced.length ? `<section class="card"><div class="card-head"><h3>Data freshness</h3></div><div class="rows">${synced.map((t) => `<div class="row">${logo(t, 'xs')}<div class="row-main"><div class="row-title">${esc(t.name)}</div><div class="row-sub">${t.last_sync_at ? `${t.kind === 'local' ? 'Logs read' : 'Synced'} ${esc(rel(t.last_sync_at))}` : 'Not synced yet'}${t.sync_record ? ` · <span class="${t.sync_record.ok < t.sync_record.of ? 'warn-text' : ''}">${esc(syncRecordText(t))}</span>` : ''}${t.data_refreshed_at && t.kind === 'api' ? ` · provider data complete up to ${esc(when(t.data_refreshed_at))}` : ''}</div></div>${pill(toolStatus(t).cls, toolStatus(t).label)}</div>`).join('')}</div>
         <p class="fine">Anthropic usually publishes usage within 4 hours (up to 24). OpenAI cost data is daily. Apps on this computer are read every 2 minutes.</p></section>` : ''}`;
   },
 
@@ -1712,6 +1724,7 @@ const VIEWS = {
       </div>
       ${st.week ? weekCard(st.week) : ''}
       ${activityCard(st.activity)}
+      ${tagCard(st.tags)}
       <div class="stats-top">
         <section class="card"><div class="card-head"><h3>Tokens per day</h3>${hasDaily ? '<div class="legend-inline" aria-hidden="true"><span><i></i>Tokens</span><span><i class="line"></i>7-day average</span></div>' : ''}</div>${daily}</section>
         <section class="card"><div class="card-head"><h3>Share of tokens</h3><span class="aside">This month</span></div>${share}</section>
@@ -1738,9 +1751,21 @@ const VIEWS = {
         ${d.demo || !d.tasks.length ? '' : `<button class="btn ghost" data-action="task-select" aria-pressed="${Boolean(S.selecting)}">${ICON.check}${S.selecting ? 'Done selecting' : 'Select'}</button>`}
       </div>
       ${(() => {
-        const tags = [...new Set(d.tasks.flatMap((t) => t.tags ?? []))].sort((a, b) => a.localeCompare(b));
-        if (S.taskTag && !tags.includes(S.taskTag)) S.taskTag = null;
-        return tags.length ? `<div class="tag-filter" role="group" aria-label="Show tasks with a tag"><span class="faint small">${ICON.tag}Tags</span>${tags.map((g) => `<button class="chip small" data-action="task-tag-filter" data-tag="${esc(g)}" aria-pressed="${S.taskTag === g}">${esc(g)}</button>`).join('')}</div>` : '';
+        // One chip per tag whatever its case on each task ("alpha" and "Alpha" are the same tag), spelled as first seen.
+        const seen = new Map();
+        for (const g of d.tasks.flatMap((t) => t.tags ?? [])) if (!seen.has(g.toLowerCase())) seen.set(g.toLowerCase(), g);
+        const tags = [...seen.values()].sort((a, b) => a.localeCompare(b));
+        if (S.taskTag) S.taskTag = seen.get(S.taskTag.toLowerCase()) ?? null;
+        const reminders = d.tasks.filter((t) => t.remind_at).length;
+        if (!reminders) S.taskRemind = false;
+        if (!tags.length && !reminders) return '';
+        const n = S.taskTag ? d.tasks.filter((t) => hasTag(t, S.taskTag)).length : 0;
+        // With a tag picked: rename it, or take it off every task that has it.
+        const manage = !S.taskTag || d.demo ? ''
+          : S.tagEdit === 'rename' ? `<form class="tag-manage" data-form="tag-rename" data-tag="${esc(S.taskTag)}"><input class="input" name="to" value="${esc(S.taskTag)}" maxlength="24" required aria-label="New name for the tag ${esc(S.taskTag)}"><button class="btn small primary" type="submit">Rename</button><button class="btn small ghost" type="button" data-action="tag-manage" data-do="">Cancel</button><span class="err-text small" data-error></span></form>`
+          : S.tagEdit === 'remove' ? `<span class="tag-manage" role="group"><span class="small">Take “${esc(S.taskTag)}” off ${plural(n, 'task')}?</span><button class="btn small danger" data-action="tag-remove-all">Remove</button><button class="btn small ghost" data-action="tag-manage" data-do="">Keep</button></span>`
+          : `<span class="tag-manage"><button class="btn small ghost" data-action="tag-manage" data-do="rename">${ICON.pencil}Rename</button><button class="btn small ghost" data-action="tag-manage" data-do="remove">${ICON.trash}Remove from all</button></span>`;
+        return `<div class="tag-filter" role="group" aria-label="Show tasks with a tag or a reminder">${tags.length ? `<span class="faint small">${ICON.tag}Tags</span>${tags.map((g) => `<button class="chip small" data-action="task-tag-filter" data-tag="${esc(g)}" aria-pressed="${S.taskTag === g}">${esc(g)}</button>`).join('')}` : ''}${reminders ? `<button class="chip small remind-chip" data-action="task-remind-filter" aria-pressed="${Boolean(S.taskRemind)}">${ICON.bell}Reminders <span class="n num">${reminders}</span></button>` : ''}${manage}</div>`;
       })()}
       <section class="card" id="task-list">${taskListHtml(groups, labels)}</section>`;
   },
@@ -1793,7 +1818,7 @@ const VIEWS = {
       : `${d.unread ? '<button class="btn" data-action="read-all">Mark all as read</button>' : ''}${read ? `<button class="btn ghost" data-action="clear-read-ask">${ICON.trash}Clear read</button>` : ''}`;
     const snoozed = d.snoozed && !d.demo ? ` · ${plural(d.snoozed, 'snoozed alert')} <button class="link" data-action="wake-alerts">Bring back now</button>` : '';
     return `<div class="page-head"><div><h2>Alerts</h2><p>${d.unread ? `${d.unread} unread` : 'All caught up'}${snoozed} · choose which alerts you get in Settings.</p></div>
-      <div class="form-actions">${actions}</div></div>
+      <div class="form-actions">${d.notifications.length ? `<button class="btn ghost" data-action="alerts-csv" title="Save every alert here as a spreadsheet file">${ICON.download}CSV</button>` : ''}${actions}</div></div>
       ${seg ? `<div class="task-tools">${seg}</div>` : ''}
       <section class="card">${list.length ? byDay(list, (n) => n.created_at).map(([day, items]) => `<h3 class="day-head">${esc(day)}</h3><div class="rows">${items.map((n) => notifRow(n, d.demo)).join('')}</div>`).join('')
         : unreadOnly && d.notifications.length ? emptyBlock('No unread alerts', 'You’ve read everything here.') : emptyBlock('No alerts yet', 'Failed tasks, budget warnings and connection problems show up here.')}</section>`;
@@ -2228,7 +2253,8 @@ function taskListHtml(groups, labels) {
   // Searching also finds what you said was wrong ("too slow"), for tasks you rated Not good.
   // Pinned work comes first, in its usual order.
   list = [...list.filter((t) => t.pinned), ...list.filter((t) => !t.pinned)];
-  if (S.taskTag) list = list.filter((t) => t.tags?.includes(S.taskTag));
+  if (S.taskTag) list = list.filter((t) => hasTag(t, S.taskTag));
+  if (S.taskRemind) list = list.filter((t) => t.remind_at);
   if (q) list = list.filter((t) => [t.name, t.tool_name, t.description, t.step, t.error, t.runner_label, t.note, ...(t.tags ?? []), ...(t.rated?.why ?? []).map((x) => RATE_REASONS[x])].some((v) => v && String(v).toLowerCase().includes(q)));
   const count = q && list.length ? `<p class="faint small search-count">${list.length} of ${plural(total, 'task')}</p>` : '';
   // To rate: Good and Not good right in the list, so you can go down it without opening each task.
@@ -2325,6 +2351,17 @@ function failureInsights(list) {
  * The last 12 weeks of finished work, a day per square, darker for busier days (one hue, never a rainbow). Each square
  * says its day and counts; the line under it sums it up.
  */
+/** Whether a task has a tag, case aside. */
+const hasTag = (t, tag) => (t.tags ?? []).some((g) => g.toLowerCase() === tag.toLowerCase());
+
+/** Statistics' By tag: how the work under each of your tags went. Counts only; picking a tag shows its tasks. */
+function tagCard(tags) {
+  if (!tags?.length) return '';
+  const rows = tags.map((g) => `<tr><td><button class="link tag-chip sm" data-action="tag-go" data-tag="${esc(g.tag)}" title="Show its tasks">${ICON.tag}${esc(g.tag)}</button></td><td class="r num">${g.tasks}</td><td class="r num">${g.completed}</td><td class="r num ${g.failed ? 'err-text' : ''}">${g.failed}</td><td class="r faint">${g.last_at ? esc(rel(g.last_at)) : ''}</td></tr>`).join('');
+  return `<section class="card"><div class="card-head"><h3>By tag</h3><span class="aside">Your tags on tasks</span></div>
+    <div class="table-wrap"><table class="table-compact"><thead><tr><th>Tag</th><th class="r">Tasks</th><th class="r">Finished</th><th class="r">Failed</th><th class="r">Last</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+}
+
 function activityCard(days) {
   if (!days?.length) return '';
   const total = days.reduce((a, d) => a + d.completed + d.failed, 0);
@@ -3156,6 +3193,7 @@ function autoCard(a) {
     <dl class="auto-meta">
       <div><dt>Next run</dt><dd>${next}</dd></div>
       <div><dt>Last run</dt><dd>${last ? `<button class="link" data-action="open-task" data-id="${last.id}">${esc(lastStatus?.label ?? last.status)} · ${esc(rel(a.last_run_at))}</button>` : a.last_run_at ? esc(rel(a.last_run_at)) : '<span class="faint">Not yet</span>'}</dd></div>
+      ${a.run_record ? `<div class="wide"><dt>${a.run_record.of > 1 ? `Its last ${a.run_record.of} runs` : 'Its run'}</dt><dd><span class="${a.run_record.completed < a.run_record.of ? 'warn-text' : ''}">${a.run_record.completed} of ${a.run_record.of} completed</span>${a.run_record.typical_ms != null ? ` · usually ${esc(dur(a.run_record.typical_ms))}` : ''}</dd></div>` : ''}
       ${a.then ? `<div class="wide"><dt>When a run completes</dt><dd>${ICON.chevron}Then runs <b>${esc(a.then.name)}</b></dd></div>` : ''}
       ${runRatingsText(a.run_ratings) ? `<div class="wide"><dt>Your ratings of its runs</dt><dd id="auto-rr-${a.id}">${esc(runRatingsText(a.run_ratings))}</dd></div>` : ''}
     </dl>
@@ -4130,7 +4168,8 @@ async function openCompare(a, b) {
       ${t.error ? `<div class="callout err small">${esc(t.error)}</div>` : ''}
       ${d?.result ? `<div class="result md cmp-body">${md(d.result)}</div>` : `<p class="faint small">${t.kind === 'session' ? 'A session has no saved result; open it in its app.' : 'No result saved on this task.'}</p>`}</section>`;
   };
-  openPanel('Compare results', `<div class="cmp">${col(a, da)}${col(b, db)}</div>`, { wide: true });
+  S.compareSaved = { a, b, da, db };
+  openPanel('Compare results', `<div class="cmp">${col(a, da)}${col(b, db)}</div><div class="form-actions cmp-actions"><button type="button" class="btn small ghost" data-action="compare-save">${ICON.download}Save as Markdown</button></div>`, { wide: true });
 }
 
 /** A reminder choice as a time:in an hour or three, or 9 am tomorrow or next Monday (this computer's time). */
@@ -4629,6 +4668,14 @@ const FORMS = {
     await openTask(t.id, { refresh: true });
     $('#modal-root .tag-add input')?.focus();
   },
+  async 'tag-rename'(fd, form) {
+    const r = await api('/api/tags/rename', { method: 'POST', body: { from: form.dataset.tag, to: fd.to } });
+    S.taskTag = r.tag;
+    S.tagEdit = null;
+    toast(`Renamed on ${plural(r.changed, 'task')}.`);
+    await load({ force: true });
+    $(`[data-action="task-tag-filter"][aria-pressed="true"]`)?.focus();
+  },
   async 'sel-tag'(fd) {
     // Adds a tag to every selected task (one that already has 5 keeps its tags and is counted).
     const picked = S.data.tasks.filter((t) => S.selected.has(t.id));
@@ -4851,8 +4898,33 @@ const ACTIONS = {
     if (S.selecting && S.page === 'tasks' && el.closest('#task-list')) return toggleSelected(Number(el.dataset.id));
     openTask(el.dataset.id);
   },
+  'task-remind-filter'() {
+    S.taskRemind = !S.taskRemind;
+    renderPage();
+    $('[data-action="task-remind-filter"]')?.focus();
+  },
+  'tag-manage'(el) {
+    S.tagEdit = el.dataset.do || null;
+    renderPage();
+    (S.tagEdit === 'rename' ? $('[data-form="tag-rename"] input') : S.tagEdit === 'remove' ? $('[data-action="tag-remove-all"]') : $(`[data-action="task-tag-filter"][aria-pressed="true"]`))?.focus();
+  },
+  async 'tag-remove-all'(el) {
+    const tag = S.taskTag;
+    el.disabled = true;
+    try {
+      const r = await api('/api/tags/rename', { method: 'POST', body: { from: tag, to: null } });
+      S.taskTag = null;
+      S.tagEdit = null;
+      toast(`Took “${tag}” off ${plural(r.changed, 'task')}.`);
+      await load({ force: true });
+    } catch (err) {
+      el.disabled = false;
+      toast(err.message, true);
+    }
+  },
   'task-tag-filter'(el) {
     S.taskTag = S.taskTag === el.dataset.tag ? null : el.dataset.tag;
+    S.tagEdit = null;
     renderPage();
     $(`[data-action="task-tag-filter"][data-tag="${CSS.escape(el.dataset.tag)}"]`)?.focus();
   },
@@ -4865,6 +4937,28 @@ const ACTIONS = {
   async 'sel-compare'() {
     const [a, b] = S.data.tasks.filter((t) => S.selected.has(t.id));
     if (a && b) await openCompare(a, b);
+  },
+  'alerts-csv'() {
+    const list = [...(S.data?.notifications ?? [])].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+    const rows = [['When', 'Severity', 'Title', 'Details', 'Read'], ...list.map((n) => [new Date(n.created_at).toLocaleString(), n.severity, n.title, n.body ?? '', n.read ? 'yes' : 'no'])];
+    saveFile(`meridian-alerts-${localDay()}.csv`, rows.map((r) => r.map(csvCell).join(',')).join('\r\n'), 'text/csv');
+    toast(`Saved ${plural(list.length, 'alert')} as a CSV file`);
+  },
+  'compare-save'() {
+    const c = S.compareSaved;
+    if (!c) return;
+    const took = (t) => (t.started_at && t.finished_at ? dur(Date.parse(t.finished_at) - Date.parse(t.started_at)) : null);
+    const part = (t, d) => [`## ${t.name}`, '', ...[['Status', t.status], ['By', t.runner_label ?? t.tool_name], ['Finished', t.finished_at ? new Date(t.finished_at).toLocaleString() : null], ['Took', took(t)]]
+      .filter(([, v]) => v).map(([k, v]) => `- **${k}:** ${v}`), '', t.error ? `> Error: ${t.error}\n` : '', '### Result', '', d?.result ?? '_No result saved._', ''].join('\n');
+    const text = [`# Compare: ${c.a.name} / ${c.b.name}`, '', part(c.a, c.da), part(c.b, c.db), `_Saved from Meridian on ${new Date().toLocaleString()}._`, ''].join('\n');
+    saveFile('meridian-compare.md', text, 'text/markdown');
+    toast('Saved the comparison as a Markdown file');
+  },
+  'tag-go'(el) {
+    S.taskTag = el.dataset.tag;
+    S.taskFilter = 'all';
+    S.tagEdit = null;
+    location.hash = '#tasks';
   },
   'activity-csv'() {
     const rows = [['Day (UTC)', 'Finished', 'Failed'], ...(S.stats?.activity ?? []).map((d) => [d.day, d.completed, d.failed])];

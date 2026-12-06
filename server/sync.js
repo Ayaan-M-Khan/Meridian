@@ -43,9 +43,28 @@ const MAX_SESSIONS = 60;
 
 /** Pulls month-to-date usage (and the 8 days before today, for spike checks) and replaces the stored rows. */
 export function syncIntegration(id) {
-  if (!inFlight.has(id)) inFlight.set(id, runSync(id).finally(() => inFlight.delete(id)));
+  if (!inFlight.has(id)) {
+    const start = Date.now();
+    inFlight.set(id, runSync(id).then((r) => {
+      logSync(id, r, Date.now() - start);
+      return r;
+    }).finally(() => inFlight.delete(id)));
+  }
   return inFlight.get(id);
 }
+
+const SYNC_LOG_KEEP = 20;
+/** Notes how a sync went, keeping each tool's last SYNC_LOG_KEEP. A tool with nothing to sync isn't noted. */
+function logSync(id, r, ms) {
+  try {
+    if (!db.prepare('SELECT 1 FROM integrations WHERE id = ?').get(id) || r.error === 'This tool has nothing to sync.') return;
+    db.prepare('INSERT INTO sync_log(integration_id, at, ok, ms) VALUES(?, ?, ?, ?)').run(id, nowIso(), r.ok ? 1 : 0, Math.max(0, Math.round(ms)));
+    db.prepare('DELETE FROM sync_log WHERE integration_id = ? AND id NOT IN (SELECT id FROM sync_log WHERE integration_id = ? ORDER BY id DESC LIMIT ?)').run(id, id, SYNC_LOG_KEEP);
+  } catch (err) {
+    console.error('[acc] sync log:', err.message);
+  }
+}
+
 
 /** Installed and signed in: ok. Installed only: signin. Not found: missing. */
 export const localStatusOf = (st) => (!st?.installed ? 'missing' : !st.signed_in ? 'signin' : 'ok');

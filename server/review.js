@@ -85,3 +85,31 @@ export function activityDays(now = new Date(), weeks = 12) {
   const by = new Map(rows.map((r) => [r.day, r]));
   return days.map((day) => ({ day, completed: by.get(day)?.completed ?? 0, failed: by.get(day)?.failed ?? 0 }));
 }
+
+/**
+ * Your tags and how the work under each went, most-used first (the top 12): tasks with the tag, how many finished and
+ * how many failed, and when one was last updated. For the By tag card on Statistics. Counts only; tags stay local.
+ */
+export function tagStats() {
+  const by = new Map();
+  for (const t of db.prepare("SELECT tags, status, updated_at FROM tasks WHERE tags IS NOT NULL AND tags != '[]'").all()) {
+    let list;
+    try {
+      list = JSON.parse(t.tags);
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(list)) continue;
+    for (const tag of list.slice(0, 5)) {
+      if (typeof tag !== 'string') continue;
+      const key = tag.toLowerCase();
+      const e = by.get(key) ?? { tag, tasks: 0, completed: 0, failed: 0, last_at: null };
+      e.tasks++;
+      if (t.status === 'completed') e.completed++;
+      if (t.status === 'failed') e.failed++;
+      if (!e.last_at || t.updated_at > e.last_at) e.last_at = t.updated_at;
+      by.set(key, e);
+    }
+  }
+  return [...by.values()].sort((a, b) => b.tasks - a.tasks || a.tag.localeCompare(b.tag)).slice(0, 12);
+}

@@ -178,3 +178,22 @@ test('restore keeps clean tags and drops reminders', async () => {
   assert.equal(back.tags, null, 'a list with anything bad in it is dropped whole');
   assert.equal(back.remind_at, null);
 });
+
+test('restore keeps "then run" links, pointed at the restored automations, and drops one that would loop', async () => {
+  const backup = (await call('GET', '/api/backup')).json;
+  const byName = (list, n) => list.find((x) => x.name === n);
+  const [c, d, e] = ['C', 'D', 'E'].map((n) => byName(backup.automations, n));
+  assert.equal(c.then_id, d.id, 'the backup has the link');
+  // Shift every id so the restored ones can't match by luck, and add a link that would make a loop.
+  for (const a of backup.automations) {
+    a.id += 1000;
+    if (a.then_id) a.then_id += 1000;
+  }
+  e.then_id = c.id;
+  const r = await call('POST', '/api/restore', { password: 'Correct-Horse-Battery-42', backup });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const list = listAutomations();
+  assert.equal(byName(list, 'C').then?.name, 'D');
+  assert.equal(byName(list, 'D').then?.name, 'E');
+  assert.equal(byName(list, 'E').then, null, 'the loop is left off');
+});

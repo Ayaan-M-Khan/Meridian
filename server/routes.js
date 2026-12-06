@@ -32,6 +32,7 @@ import { checkForUpdate, installUpdate, updateView } from './updates.js';
 import { APP_VERSION } from './version.js';
 import { DATA_FLOWS, RETENTION_CHOICES, applySessionPrivacy, dataInventory, eraseEverything, pruneOldData } from './privacy.js';
 import { issueSetupCode, verifyPassword } from './auth.js';
+import { renameTag } from './tags.js';
 
 const ENGINE_CHOICES = ['auto', 'claude-code', 'codex', 'gemini-cli', 'antigravity-cli', 'copilot-cli', 'cursor-cli', 'claude-api'];
 /** Keys that bring the desktop app forward from any program (electron/main.js). 'off' registers none. */
@@ -518,6 +519,8 @@ export function apiRoutes(app) {
     if (!n) throw new HttpError(404, 'That task no longer exists.');
     res.json({ ok: true, tags });
   });
+  // Rename a tag on every task that has it ({ from, to }), or take it off them all ({ from, to: null }).
+  app.post('/api/tags/rename', (req, res) => res.json(renameTag(req.body?.from, req.body?.to ?? null)));
   /**
    * A reminder about a task: an alert at that time (in the next year), or null to remove it. Checked every minute
    * while the app runs; one that came due while it was closed is sent when it next starts.

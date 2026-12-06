@@ -265,6 +265,15 @@ db.exec(`CREATE TABLE IF NOT EXISTS automation_runs (
 db.exec('CREATE INDEX IF NOT EXISTS idx_automation_runs_task ON automation_runs(task_id)');
 db.exec(`INSERT OR IGNORE INTO automation_runs(automation_id, task_id)
   SELECT a.id, a.last_task_id FROM automations a JOIN tasks t ON t.id = a.last_task_id`);
+// The last 20 syncs of each tool (sync.js): when, whether it worked and how long it took, for its card on AI Tools.
+db.exec(`CREATE TABLE IF NOT EXISTS sync_log (
+  id INTEGER PRIMARY KEY,
+  integration_id INTEGER NOT NULL REFERENCES integrations(id) ON DELETE CASCADE,
+  at TEXT NOT NULL,
+  ok INTEGER NOT NULL,
+  ms INTEGER NOT NULL
+)`);
+db.exec('CREATE INDEX IF NOT EXISTS idx_sync_log_tool ON sync_log(integration_id, id)');
 
 export function tx(fn) {
   db.exec('BEGIN');
