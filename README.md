@@ -28,14 +28,16 @@ One dashboard for your AI tools: what's running, what's next, what you've spent,
 
 - **Your accounts, no API keys:** connect Claude Code, Codex, Gemini, GitHub Copilot and Cursor with the accounts you already use.
 - **Smart routing and teams:** each request goes to the AI best suited to it, and your **Good** / **Not good** ratings (of results, chat replies, Ask all answers and each AI's part in a team) steer it toward the AIs whose work you like. An **AI team** splits work into plan, build, review and fix, can run your tests after the build and fix what fails, and **Ask all** compares every AI's answer.
-- **Search inside everything:** Ctrl+P finds words inside results, what each AI in a team wrote, conversations and the files tasks changed.
+- **Search inside everything:** Ctrl+P finds words inside results, what each AI in a team wrote, conversations, your notes and tags, and the files tasks changed.
+- **Keep track of your work:** pin, note and tag tasks, set a reminder, select several at once, and compare two results side by side. A **Your week** summary arrives on Monday mornings.
 - **See what changed, and put it back:** a task that works in a folder lists every file it added, changed or deleted, with a line-by-line diff of each. One click undoes it, leaving alone anything you've changed since.
 - **Projects:** every folder your AI apps worked in, with their sessions. **Resume** opens one again in its own app, right where it left off.
-- **Automations and saved prompts:** prompts that run on a schedule, once at a time you pick, or whenever you start them. Background tasks show live progress and an estimated finish.
+- **Automations and saved prompts:** prompts that run on a schedule, once at a time you pick, or whenever you start them. Chain one after another, skip a run, and see how each one's recent runs went. One that keeps failing turns itself off. Background tasks show live progress and an estimated finish.
 - **The map:** your command center in the middle, your AI tools around it, and the routes your work takes.
 - **Cloud Runner and cloud sync:** follow Gemini jobs that run in your own Google AI Studio app while your computer is off, and keep an encrypted copy of your data there for your other computers, backed up a couple of minutes after you change something. Sign in to the runner from anywhere to see an Overview of each computer's usage.
 - **A workbench that feels like a code editor:** tabs, an explorer, a status bar, a command palette (Ctrl+P) and a chat side panel (Ctrl+L).
 - **Private by design:** everything stays on your computer, with no tracking. You get two-step verification, Sign in with Google, retention controls and one-click export or erase.
+- **Watches your spending and connections:** alerts before you pass your monthly ceiling, and each tool shows how its recent syncs went, so a flaky connection shows early.
 - **Updates itself:** it checks for new versions and installs them in place, keeping your data.
 
 **Contents:** [Install](#desktop-app-windows) · [Connect your AI tools](#connect-your-ai-tools-no-api-key) · [The assistant](#the-assistant) · [Smart routing](#smart-routing) · [AI team and Ask all](#several-ais-at-once) · [What a task changed](#what-a-task-changed) · [Automations](#automations) · [Projects](#projects) · [The map](#the-map) · [Statistics](#statistics) · [Cloud Runner and cloud sync](#cloud-runner-your-app-in-google-ai-studio) · [Sign-in & security](#sign-in--security) · [Privacy & data](#privacy--data) · [Security notes](#security-notes) · [For developers](#run-it-as-a-server)
@@ -49,6 +51,8 @@ One dashboard for your AI tools: what's running, what's next, what you've spent,
 | ![Meridian's overview: running work, usage tiles and the daily summary](docs/screenshots/dashboard.png) | ![The map: the command center in the middle, AI tools grouped by company, and the routes requests take](docs/screenshots/map.png) |
 | **Tasks** | **Statistics** |
 | ![Tasks with live progress and estimated finish times](docs/screenshots/tasks.png) | ![Statistics: this month's totals, tokens per day, each tool's share, and how each AI performs](docs/screenshots/stats.png) |
+| **AI Tools** | **Projects** |
+| ![AI Tools: each connection with its usage, status and how its recent syncs went](docs/screenshots/tools.png) | ![Projects: the folders your AI apps worked in, with their sessions and Resume](docs/screenshots/projects.png) |
 
 <p align="center"><img src="docs/screenshots/map-light.png" width="720" alt="The map in the light theme"><br><sub>The light theme. All screenshots use the built-in demo data, not real accounts.</sub></p>
 
