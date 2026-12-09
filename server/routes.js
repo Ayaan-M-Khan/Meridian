@@ -8,7 +8,7 @@ import { demoProjects, demoState, demoStats } from './demo.js';
 import { refreshSummary, SUMMARY_KEY_AAD } from './summary.js';
 import { evaluateAlerts } from './alerts.js';
 import { parseUsage, upsertUsage } from './ingest.js';
-import { AdapterError, HttpError, NOTE_MAX, QUIET_HOURS, cleanTags, nowIso } from './util.js';
+import { AdapterError, HttpError, NOTE_MAX, cleanTags, nowIso } from './util.js';
 import { startClaudeTask, cancelClaudeTask, retryClaudeTask, followUpTask, deleteTask, runningCount } from './runner.js';
 import { putBack, taskChanges } from './changes.js';
 import { ToolInputError } from './assistant-tools.js';
@@ -16,7 +16,7 @@ import { chooseEngine, listEngines } from './engine-list.js';
 import { LOCAL_ADAPTERS } from './adapters/local.js';
 import { openConsole, forgetResolved } from './local/cli.js';
 import { createThread, deleteThread, listThreads, rateReply, renameThread, sendMessage, stopThread, threadView } from './assistant.js';
-import { ROLES, answerCheck, cleanFolder, lineupView, startTeamTask, teamRunningCount } from './team.js';
+import { answerCheck, cleanFolder, lineupView, startTeamTask, teamRunningCount } from './team.js';
 import { checkFor } from './checks.js';
 import { clearRatings, forgetRatings, rateTask, rateable, ratingsFor, removeRating, undoRemove } from './ratings.js';
 import { searchEverything } from './search.js';
@@ -25,18 +25,17 @@ import { backUpNow, cloudSyncBrief, cloudSyncView, deleteCloudBackups, disableCl
 import { cancelRunnerLink, pollRunnerLink, startRunnerLink } from './cloud-link.js';
 import { cloudStatsView, sendStats, setCloudStats } from './cloud-stats.js';
 import { listProjects, resumeSession } from './projects.js';
-import { CATEGORIES, classify, routeTask } from './router.js';
+import { classify, routeTask } from './router.js';
 import { buildStats, isRatingKind, listRatings, ratingById, ratingsCsv } from './stats.js';
 import { createAutomation, deleteAutomation, listAutomations, resumeAutomations, runAutomation, skipNextRun, updateAutomation } from './automations.js';
 import { checkForUpdate, installUpdate, updateView } from './updates.js';
 import { APP_VERSION } from './version.js';
 import { DATA_FLOWS, RETENTION_CHOICES, applySessionPrivacy, dataInventory, eraseEverything, pruneOldData } from './privacy.js';
-import { issueSetupCode, verifyPassword } from './auth.js';
+import { confirmPassword, issueSetupCode } from './auth.js';
 import { renameTag } from './tags.js';
 
-const ENGINE_CHOICES = ['auto', 'claude-code', 'codex', 'gemini-cli', 'antigravity-cli', 'copilot-cli', 'cursor-cli', 'claude-api'];
-/** Keys that bring the desktop app forward from any program (electron/main.js). 'off' registers none. */
-export const SHORTCUTS = ['off', 'Ctrl+Alt+M', 'Ctrl+Alt+Space', 'Ctrl+Shift+Space'];
+export { SHORTCUTS } from './settings-rules.js';
+import { ENGINE_CHOICES, applySettings, cleanBudget } from './settings-rules.js';
 
 function localAdapter(id) {
   const a = LOCAL_ADAPTERS.find((x) => x.id === id);
@@ -77,13 +76,6 @@ function getIntegration(id) {
 function cleanName(v) {
   if (typeof v !== 'string' || !v.trim() || v.trim().length > 80) throw new HttpError(400, 'Name must be 1–80 characters.');
   return v.trim();
-}
-
-function cleanBudget(v) {
-  if (v == null || v === '') return null;
-  const n = Number(v);
-  if (!Number.isFinite(n) || n < 0 || n > 1_000_000) throw new HttpError(400, 'Budget must be a dollar amount from 0 to 1,000,000.');
-  return n || null;
 }
 
 function cleanSecret(v) {
@@ -281,83 +273,7 @@ export function apiRoutes(app) {
   app.put('/api/settings', (req, res) => {
     const body = req.body ?? {};
     const s = getSettings();
-    const intIn = (v, min, max, label) => {
-      const n = Number(v);
-      if (!Number.isInteger(n) || n < min || n > max) throw new HttpError(400, `${label} must be a whole number from ${min} to ${max}.`);
-      return n;
-    };
-    if ('usage_warn_pct' in body) s.usage_warn_pct = intIn(body.usage_warn_pct, 1, 99, 'Warning level');
-    if ('monthly_ceiling_usd' in body) s.monthly_ceiling_usd = cleanBudget(body.monthly_ceiling_usd);
-    if ('sync_minutes' in body) s.sync_minutes = intIn(body.sync_minutes, 5, 1440, 'Sync interval');
-    if ('summary_interval_hours' in body) s.summary_interval_hours = intIn(body.summary_interval_hours, 1, 168, 'Summary interval');
-    if ('spike_multiplier' in body) {
-      const n = Number(body.spike_multiplier);
-      if (!(n >= 1.2 && n <= 20)) throw new HttpError(400, 'Spike threshold must be between 1.2× and 20×.');
-      s.spike_multiplier = n;
-    }
-    if ('assistant_web_search' in body) s.assistant_web_search = Boolean(body.assistant_web_search);
-    if ('ratings_steer' in body) s.ratings_steer = Boolean(body.ratings_steer);
-    if ('ratings_ask' in body) s.ratings_ask = Boolean(body.ratings_ask);
-    if ('pause_at_ceiling' in body) s.pause_at_ceiling = Boolean(body.pause_at_ceiling);
-    if ('assistant_engine' in body) {
-      if (!ENGINE_CHOICES.includes(body.assistant_engine)) throw new HttpError(400, 'Choose one of the listed assistants.');
-      s.assistant_engine = body.assistant_engine;
-    }
-    if (body.engine_models && typeof body.engine_models === 'object') {
-      for (const [id, v] of Object.entries(body.engine_models)) {
-        if (!LOCAL_ADAPTERS.some((a) => a.id === id)) throw new HttpError(400, 'Unknown AI app.');
-        const m = typeof v === 'string' ? v.trim() : '';
-        if (m && !/^[A-Za-z0-9][A-Za-z0-9._:\/-]{0,79}$/.test(m)) throw new HttpError(400, 'A model name has only letters, numbers, dots, dashes, slashes and colons.');
-        if (m) s.engine_models[id] = m;
-        else delete s.engine_models[id];
-      }
-    }
-    if (body.route_prefs && typeof body.route_prefs === 'object') {
-      for (const [kind, v] of Object.entries(body.route_prefs)) {
-        if (!CATEGORIES[kind] || !ENGINE_CHOICES.includes(v)) throw new HttpError(400, 'Choose one of the listed AIs for each kind of task.');
-        if (v === 'auto') delete s.route_prefs[kind];
-        else s.route_prefs[kind] = v;
-      }
-    }
-    if ('summary_mode' in body) {
-      if (!['ai', 'rules'].includes(body.summary_mode)) throw new HttpError(400, 'The summary is written by AI or built from rules.');
-      s.summary_mode = body.summary_mode;
-    }
-    if (body.desktop && typeof body.desktop === 'object') {
-      for (const k of Object.keys(s.desktop)) {
-        if (!(k in body.desktop)) continue;
-        if (k === 'quiet') {
-          if (!QUIET_HOURS.includes(body.desktop.quiet)) throw new HttpError(400, 'Choose one of the listed quiet hours.');
-          s.desktop.quiet = body.desktop.quiet;
-        } else if (k !== 'shortcut') s.desktop[k] = Boolean(body.desktop[k]);
-        else if (SHORTCUTS.includes(body.desktop.shortcut)) s.desktop.shortcut = body.desktop.shortcut;
-        else throw new HttpError(400, 'Choose one of the listed shortcuts.');
-      }
-    }
-    let resume = false;
-    if ('automations_paused' in body) {
-      resume = Boolean(s.automations_paused) && !body.automations_paused;
-      s.automations_paused = Boolean(body.automations_paused);
-    }
-    let privacyChanged = false;
-    if (body.privacy && typeof body.privacy === 'object') {
-      const p = body.privacy;
-      if ('retention_days' in p) {
-        if (!RETENTION_CHOICES.includes(p.retention_days)) throw new HttpError(400, 'Choose how long to keep finished work from the list.');
-        s.privacy.retention_days = p.retention_days;
-      }
-      for (const k of ['read_sessions', 'session_titles']) if (k in p) s.privacy[k] = Boolean(p[k]);
-      privacyChanged = true;
-    }
-    if (body.team_roles && typeof body.team_roles === 'object') {
-      for (const [role, v] of Object.entries(body.team_roles)) {
-        if (!ROLES[role] || !ENGINE_CHOICES.includes(v)) throw new HttpError(400, 'Choose one of the listed AIs for each role.');
-        s.team_roles[role] = v;
-      }
-    }
-    if (body.notify && typeof body.notify === 'object') {
-      for (const k of Object.keys(s.notify)) if (k in body.notify) s.notify[k] = Boolean(body.notify[k]);
-    }
+    const { resume, privacyChanged } = applySettings(s, body);
     setRaw('settings', s);
     if ('ratings_steer' in body) forgetRatings(); // routing picks up the change at once
     if (resume) resumeAutomations();
@@ -404,8 +320,7 @@ export function apiRoutes(app) {
   app.post('/api/privacy/erase', async (req, res) => {
     const { password, confirm } = req.body ?? {};
     if (confirm !== 'DELETE') throw new HttpError(400, 'Type DELETE to confirm.');
-    const row = db.prepare('SELECT pass_hash FROM users WHERE id = ?').get(req.user.id);
-    if (!row || typeof password !== 'string' || !(await verifyPassword(password, row.pass_hash))) throw new HttpError(403, 'That password isn’t right.');
+    await confirmPassword(req.user.id, password);
     const busy = runningCount() + teamRunningCount();
     if (busy) throw new HttpError(409, `${busy} task${busy === 1 ? ' is' : 's are'} running. Cancel ${busy === 1 ? 'it' : 'them'} first, then erase.`);
     eraseEverything();
@@ -422,16 +337,15 @@ export function apiRoutes(app) {
   app.post('/api/update/install', async (req, res) => res.json(await installUpdate({ busy: runningCount() + teamRunningCount() })));
 
   // ── Backups ──
-  app.get('/api/backup', (req, res) => {
+  // Downloading a copy of everything and replacing everything both ask for your password again (a session alone isn't
+  // enough); wrong ones count toward the account's lockout like at sign-in.
+  const checkPassword = (userId, password) => confirmPassword(userId, password);
+  app.post('/api/backup', async (req, res) => {
+    await checkPassword(req.user.id, req.body?.password);
     const b = makeBackup(APP_VERSION);
     res.setHeader('Content-Disposition', `attachment; filename="meridian-backup-${b.exported_at.slice(0, 10)}.json"`);
     res.json(b);
   });
-  // Replaces everything, so like erasing it asks for your password again (a session alone isn't enough).
-  const checkPassword = async (userId, password) => {
-    const row = db.prepare('SELECT pass_hash FROM users WHERE id = ?').get(userId);
-    if (!row || typeof password !== 'string' || !(await verifyPassword(password, row.pass_hash))) throw new HttpError(403, 'That password isn’t right.');
-  };
   const afterRestore = () => {
     evaluateAlerts();
     // Tools that read their data again on their own catch up now instead of on the next tick.

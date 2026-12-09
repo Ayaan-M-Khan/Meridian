@@ -117,7 +117,7 @@ test('the retention clean-up keeps pinned tasks', () => {
 test('a restored backup can’t bring an odd pin or an oversized note', async () => {
   const id = addTask('completed', 'codex', 1, 'Backed up');
   db.prepare('UPDATE tasks SET pinned = 1, note = ? WHERE id = ?').run('Keep this', id);
-  const b = (await fetch(`${base}/api/backup`, { headers: { 'x-acc-request': '1', cookie } }).then((r) => r.json()));
+  const b = (await fetch(`${base}/api/backup`, { method: 'POST', headers: { 'x-acc-request': '1', 'content-type': 'application/json', cookie }, body: JSON.stringify({ password: 'Correct-Horse-Battery-42' }) }).then((r) => r.json()));
   const t = b.tasks.find((x) => x.id === id);
   assert.equal(t.note, 'Keep this', 'backups include your notes');
   t.note = 'y'.repeat(NOTE_MAX * 3);

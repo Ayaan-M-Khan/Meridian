@@ -155,7 +155,7 @@ test('backups leave out every secret, and restoring brings tools, tasks and conv
   assert.equal(db.prepare('SELECT path FROM task_changes WHERE task_id = ?').get(crawl)?.path, 'pages.md');
   const saved = db.prepare("SELECT * FROM automations WHERE name = 'Saved prompt'").get();
   assert.equal(saved.folder, folder, 'an assistant task’s folder comes back');
-  assert.equal(saved.enabled, 1);
+  assert.equal(saved.enabled, 0, 'restored automations come back switched off, for you to check and turn on');
   assert.equal(db.prepare("SELECT enabled FROM automations WHERE name = 'Long gone'").get().enabled, 0, 'a one-time run whose time passed comes back off');
   db.prepare('DELETE FROM automations').run();
   fs.rmSync(folder, { recursive: true, force: true });

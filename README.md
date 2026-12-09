@@ -394,29 +394,32 @@ With a Cloud Runner connected, Meridian sends a small summary for the runner's *
 
 The sign-in page asks for your username and password, or offers **Continue with Google** once you've linked a Google account. After the first time it greets you by name, so you only type your password (**Not you?** shows the username box again). **Sign-in & security** in the icon bar has the rest:
 
-- **Password.** Change it there (everyone else signed in is signed out). New passwords need 12+ characters, can't be a common password, and can't contain your username. A strength bar and rule ticks show as you type.
+- **Password.** Change it there (everyone else signed in is signed out). New passwords need 12+ characters, can't be a common password, and can't contain your username. A strength bar and rule ticks show as you type. Passwords are stored as scrypt hashes (N = 2^17); one saved by an older version is redone at that cost the next time you sign in.
 - **Two-step verification.**
   - Scan the QR code with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password and others), or type in the key.
   - Signing in with your password then also needs the 6-digit code. Each code works once.
-  - You get ten recovery codes, each working once, for when you don't have your phone. They're shown once, and only their hashes are kept.
+  - You get ten recovery codes (like `7KQ4-M2XP-R9TB`), each working once, for when you don't have your phone. They're shown once, and only salted scrypt hashes of them are kept.
   - The authenticator secret is encrypted on this computer.
 - **Sign in with Google.** Google needs to know which app is asking, so you register the app once in your own Google Cloud account (free):
   1. Open [Google Cloud Console → APIs & Services → Credentials](https://console.cloud.google.com/apis/credentials) and pick or create a project.
   2. If asked, set up the consent screen: app name "Meridian", audience **External**, your email as the contact. Add the Google account you'll use under **Audience → Test users**.
   3. **Create credentials → OAuth client ID**, type **Desktop app**.
-  4. Paste the client ID and secret into **Sign-in & security**, then **Link a Google account**.
+  4. Paste the client ID and secret into **Sign-in & security**, then **Link a Google account**. Saving or removing the client and linking an account each ask for your Meridian password.
 - **How Google sign-in works:**
   - Google's page opens in your normal browser, because Google doesn't allow sign-in inside app windows. You pick your account there, and the app window signs you in.
   - It uses the authorization code flow with PKCE, a one-time state and nonce, and a direct code exchange with Google. It checks the ID token's RS256 signature against Google's published keys, and the issuer, audience, expiry and verified email.
   - A Google account signs in only once it's linked to your account here; it never creates one. The browser tab that finishes sign-in never holds a session.
-  - Signing in with Google skips the app's own two-step code, since Google has its own.
-  - **Forgot your password?** Right after signing in with Google, you can set a new one without the old one.
+  - When two-step verification is on, signing in with Google asks for its code too.
+  - **Forgot your password?** Right after signing in with Google (and its code, when two-step is on), you can set a new one without the old one.
 - **Signed-in sessions.** Every session is listed, with its device, how you signed in, when it started and when it was last active. Sign out any of them, or everywhere else.
   - "Keep me signed in" lasts 30 days.
   - Without it, a session ends when the app closes, or after 12 hours without use.
 - **Limits and alerts.**
   - Sign-in is limited to 10 tries per address per 15 minutes, and 20 wrong passwords lock the account for 15 minutes.
-  - A wrong username takes as long to reject as a wrong password, so usernames can't be probed.
+  - A wrong username takes as long to reject as a wrong password, and made-up usernames lock out the same way, so usernames can't be probed.
+  - Wrong webhook (ingest) tokens are limited per address too.
+  - Downloading your data, restoring a backup and deleting everything each ask for your password again.
+  - Running the server for other computers (`HOST=0.0.0.0`) over plain HTTP prints a warning: put it behind HTTPS and set `ACC_TRUST_PROXY=1` or `ACC_SECURE_COOKIE=1`, so the sign-in cookie is only sent over HTTPS.
   - Each new sign-in, password change and two-step change raises a **Sign-in and security** alert.
 
 ## Privacy & data
@@ -434,7 +437,8 @@ Meridian keeps everything in one folder on your computer. There's no analytics, 
   - **Keep finished work for** deletes finished tasks and their results, conversations, alerts, activity and routing notes older than 30, 90 or 180 days or a year, once a day. It asks first, saying how much goes now. Running work, tasks you pinned, automations, tools and the daily usage numbers stay.
   - **Sessions from AI apps** can be hidden, or listed without what you first typed in them.
   - **Ratings** are deleted with the task or conversation they rate. **Remove** on a rating in Statistics → See all deletes that one (**Undo** puts it back for 10 minutes, from memory only), **Clear all ratings** deletes them all, and **Let my ratings steer Automatic** in Settings turns off their effect.
-- **Your copy:** download everything as a readable JSON file, without your password or keys.
+- **Your copy:** download everything as a readable JSON file, without your password or keys. It asks for your password first.
+- **Restoring a backup** asks for your password, and treats the file as untrusted: every setting goes through the same checks as the Settings page (a value that fails keeps your current one), and automations come back switched off, with any folder checked, for you to look over and turn on.
 - **Delete everything:** after your password and typing DELETE, erases your account, tools and keys, usage, tasks and results, conversations, alerts, automations, settings and the app's working folders, and compacts the database so nothing lingers in it. The app then starts over with a new setup code. The AI apps you connected keep their own history; manage that in each app.
 - **About:**
   - AI-written content is labelled with the AI that wrote it (chat replies, task results, team work, merged answers, the summary), and can be wrong.

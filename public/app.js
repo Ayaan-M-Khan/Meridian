@@ -358,10 +358,10 @@ function renderAuth() {
       <div class="si-step">Two-step verification</div>
       <h1>Enter your code</h1>
       <p class="si-lead">Open your authenticator app and enter the 6-digit code for Meridian.</p>
-      <div class="si-field"><label for="f-code2">Verification code</label><input class="si-input si-code" id="f-code2" name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="12" spellcheck="false" placeholder="123 456"></div>
+      <div class="si-field"><label for="f-code2">Verification code</label><input class="si-input si-code" id="f-code2" name="code" inputmode="text" autocomplete="one-time-code" required maxlength="16" spellcheck="false" placeholder="123 456"></div>
       <button class="si-btn primary" type="submit">Verify and sign in</button>
       ${errorBox}
-      <p class="si-fine">Lost your phone? Enter one of your recovery codes, like 7KQ4-M2XP, instead. Each works once.</p>
+      <p class="si-fine">Lost your phone? Enter one of your recovery codes, like 7KQ4-M2XP-R9TB, instead. Each works once.</p>
       <button type="button" class="si-link" data-action="auth-back">Use a different account</button>
     </form>`;
   } else if (a.view === 'google-wait') {
@@ -1863,7 +1863,7 @@ const VIEWS = {
     } else if (x.two_factor) {
       twoStep = `<p class="muted small">Signing in with your password also needs a code from your authenticator app. ${plural(x.recovery_left ?? 0, 'recovery code')} left.</p>
         ${S.secForm === '2fa-off' || S.secForm === '2fa-recovery' ? `<form class="form sec-inline" data-form="${S.secForm}">
-          <div class="form-row">${pwField('tf-pass', 'password', 'Your password', 'current-password')}${S.secForm === '2fa-off' ? '<div class="field"><label for="tf-code">Code or recovery code</label><input class="input" id="tf-code" name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="12"></div>' : ''}</div>
+          <div class="form-row">${pwField('tf-pass', 'password', 'Your password', 'current-password')}${S.secForm === '2fa-off' ? '<div class="field"><label for="tf-code">Code or recovery code</label><input class="input" id="tf-code" name="code" inputmode="text" autocomplete="one-time-code" required maxlength="16"></div>' : ''}</div>
           <div class="form-actions"><button class="btn ${S.secForm === '2fa-off' ? 'danger' : 'primary'}" type="submit">${S.secForm === '2fa-off' ? 'Turn off two-step verification' : 'Make new recovery codes'}</button><button class="btn ghost" type="button" data-action="sec-form" data-form-name="">Cancel</button></div>
           ${S.secForm === '2fa-recovery' ? '<p class="fine">Your old recovery codes stop working.</p>' : ''}
           <div class="error-text" data-error></div></form>`
@@ -1899,14 +1899,20 @@ const VIEWS = {
         <form class="form" data-form="google-client">
           <div class="form-row"><div class="field"><label for="gc-id">Client ID</label><input class="input" id="gc-id" name="client_id" autocomplete="off" spellcheck="false" required placeholder="1234…apps.googleusercontent.com"></div>
             <div class="field"><label for="gc-secret">Client secret</label><input class="input" id="gc-secret" name="client_secret" type="password" autocomplete="off" spellcheck="false" required placeholder="GOCSPX-…"></div></div>
+          <div class="form-row">${pwField('gc-pass', 'password', 'Your Meridian password', 'current-password')}</div>
           <div class="form-actions"><button class="btn primary" type="submit">Save</button><span class="faint small">The secret is encrypted on this computer.</span></div>
           <div class="error-text" data-error></div></form>`;
     } else if (!g.linked) {
       google = `<p class="muted small">Your Google client is set up (${esc(g.client_id.slice(0, 14))}…). Now link the Google account you’ll sign in with. Google’s page opens in your browser.</p>
         ${S.secLinking ? '<div class="si-wait"><span class="spin"></span><span>Waiting for Google in your browser…</span><button class="btn small ghost" data-action="sec-link-cancel">Cancel</button></div>'
-          : `<div class="form-actions"><button class="btn google-btn" data-action="sec-link">${GOOGLE_G}<span>Link a Google account</span></button><button class="btn ghost" data-action="sec-remove-client">Remove client</button></div>`}`;
+          : S.secForm === 'link' ? `<form class="form sec-inline" data-form="google-link"><div class="form-row">${pwField('gl-pass', 'password', 'Your password', 'current-password')}</div>
+          <div class="form-actions"><button class="btn google-btn" type="submit">${GOOGLE_G}<span>Continue to Google</span></button><button class="btn ghost" type="button" data-action="sec-form" data-form-name="">Cancel</button></div>
+          <p class="faint small">A linked Google account can sign you in and set a new password, so linking one needs your password.</p><div class="error-text" data-error></div></form>`
+          : `<div class="form-actions"><button class="btn google-btn" data-action="sec-form" data-form-name="link">${GOOGLE_G}<span>Link a Google account</span></button><button class="btn ghost" data-action="sec-form" data-form-name="remove-client">Remove client</button></div>`}
+        ${S.secForm === 'remove-client' && !S.secLinking ? `<form class="form sec-inline" data-form="google-remove-client"><div class="form-row">${pwField('grc-pass', 'password', 'Your password', 'current-password')}</div>
+          <div class="form-actions"><button class="btn danger" type="submit">Remove client</button><button class="btn ghost" type="button" data-action="sec-form" data-form-name="">Cancel</button></div><div class="error-text" data-error></div></form>` : ''}`;
     } else {
-      google = `<p class="muted small">Linked to <b>${esc(g.email ?? 'your Google account')}</b>. “Continue with Google” on the sign-in page signs you in. Two-step verification isn’t asked for then, since Google has its own.</p>
+      google = `<p class="muted small">Linked to <b>${esc(g.email ?? 'your Google account')}</b>. “Continue with Google” on the sign-in page signs you in. When two-step verification is on, its code is asked for after Google too.</p>
         ${S.secForm === 'unlink' ? `<form class="form sec-inline" data-form="google-unlink"><div class="form-row">${pwField('gu-pass', 'password', 'Your password', 'current-password')}</div>
           <div class="form-actions"><button class="btn danger" type="submit">Unlink</button><button class="btn ghost" type="button" data-action="sec-form" data-form-name="">Cancel</button></div><div class="error-text" data-error></div></form>`
           : '<div class="form-actions"><button class="btn" data-action="sec-form" data-form-name="unlink">Unlink</button></div>'}`;
@@ -1918,7 +1924,7 @@ const VIEWS = {
     const sessions = `<section class="card sec-card"><div class="card-head">${ICON.grid}<h3>Signed-in sessions</h3><span class="aside">${plural(x.sessions.length, 'session')}</span></div>
       <div class="rows">${x.sessions.map((t) => `<div class="row"><div class="status-ico ${t.current ? 's-ok' : 's-queued'}">${t.device.startsWith('Desktop') ? ICON.grid : ICON.external}</div>
         <div class="row-main"><div class="row-title">${esc(t.device)} ${t.current ? '<span class="tag accent">This session</span>' : ''}</div>
-          <div class="row-sub">${esc(t.method === 'google' ? 'Signed in with Google' : t.method === 'password+2fa' ? 'Password and code' : 'Password')} · started ${esc(rel(t.created_at) ?? 'earlier')} · active ${esc(rel(t.last_seen) ?? 'earlier')} · ${t.persistent ? 'kept signed in' : 'ends when closed'}</div></div>
+          <div class="row-sub">${esc(t.method === 'google' ? 'Signed in with Google' : t.method === 'google+2fa' ? 'Google and code' : t.method === 'password+2fa' ? 'Password and code' : 'Password')} · started ${esc(rel(t.created_at) ?? 'earlier')} · active ${esc(rel(t.last_seen) ?? 'earlier')} · ${t.persistent ? 'kept signed in' : 'ends when closed'}</div></div>
         ${t.current ? '' : `<button class="btn small" data-action="sec-end" data-id="${esc(t.id)}">Sign out</button>`}</div>`).join('')}</div>
       ${others ? `<div class="form-actions"><button class="btn" data-action="sec-end-others">Sign out everywhere else</button></div>` : ''}
     </section>`;
@@ -4577,9 +4583,27 @@ const FORMS = {
     await loadSecurity();
   },
   async 'google-client'(fd) {
-    await api('/api/security/google-client', { method: 'PUT', body: { client_id: fd.client_id, client_secret: fd.client_secret } });
+    await api('/api/security/google-client', { method: 'PUT', body: { client_id: fd.client_id, client_secret: fd.client_secret, password: fd.password } });
     toast('Google client saved. Now link your Google account.');
     await loadSecurity();
+  },
+  // Wrong password: the form comes back and the reason shows as a toast. Right: Google's page opens.
+  async 'google-link'(fd) {
+    await ACTIONS['sec-link'](fd.password);
+  },
+  async 'google-remove-client'(fd) {
+    await api('/api/security/google-client', { method: 'DELETE', body: { password: fd.password } });
+    S.secForm = null;
+    toast('Google client removed');
+    await loadSecurity();
+  },
+  async 'backup-download'(fd) {
+    const res = await fetch('/api/backup', { method: 'POST', headers: { 'x-acc-request': '1', 'content-type': 'application/json' }, body: JSON.stringify({ password: fd.password }) });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Backup failed (${res.status}).`);
+    const name = res.headers.get('content-disposition')?.match(/filename="([^"]+)"/)?.[1] ?? 'meridian-backup.json';
+    saveFile(name, await res.blob());
+    closeModal();
+    toast('Backup saved');
   },
   async 'google-unlink'(fd) {
     await api('/api/security/google/unlink', { method: 'POST', body: { password: fd.password } });
@@ -5102,17 +5126,13 @@ const ACTIONS = {
       toast('Couldn’t copy. Select the text and press Ctrl+C.', true);
     }
   },
-  async 'backup-download'(el) {
-    el.disabled = true;
-    try {
-      const res = await fetch('/api/backup', { headers: { 'x-acc-request': '1' } });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Backup failed (${res.status}).`);
-      const name = res.headers.get('content-disposition')?.match(/filename="([^"]+)"/)?.[1] ?? 'meridian-backup.json';
-      saveFile(name, await res.blob());
-      toast('Backup saved');
-    } finally {
-      el.disabled = false;
-    }
+  // A copy of everything you have, so like restoring and erasing it asks for your password (a session alone isn't enough).
+  'backup-download'() {
+    openPanel('Download a copy of your data', `<form class="form" data-form="backup-download">
+      <p class="muted small">The file has your tools, tasks and results, conversations, alerts, automations and settings, but never your password or keys. Enter your password to download it.</p>
+      <div class="field"><label for="bk-pass">Your password</label><input class="input" id="bk-pass" name="password" type="password" autocomplete="current-password" required maxlength="200"></div>
+      <div class="form-actions"><button class="btn primary" type="submit">${ICON.download}Download</button><button class="btn ghost" type="button" data-action="close">Cancel</button></div>
+      <div class="error-text" data-error></div></form>`, { center: true });
   },
   async 'confirm-restore'(el) {
     el.disabled = true;
@@ -5336,12 +5356,13 @@ const ACTIONS = {
     toast(`${plural(r.ended, 'session')} signed out`);
     await loadSecurity();
   },
-  async 'sec-link'() {
+  async 'sec-link'(password) {
     S.secLinking = true;
     renderPage();
     try {
-      await googleFlow('/api/security/google/link', {}, async (p) => {
+      await googleFlow('/api/security/google/link', { password }, async (p) => {
         S.secLinking = false;
+        S.secForm = null;
         if (p.status === 'linked') toast(`Linked ${p.email ?? 'your Google account'}`);
         else toast(p.status === 'expired' ? 'Linking took too long. Try again.' : p.error ?? 'Linking didn’t finish.', true);
         await loadSecurity();
@@ -5355,12 +5376,8 @@ const ACTIONS = {
   'sec-link-cancel'() {
     stopGoogleFlow();
     S.secLinking = false;
+    S.secForm = null;
     renderPage();
-  },
-  async 'sec-remove-client'() {
-    await api('/api/security/google-client', { method: 'DELETE' });
-    toast('Google client removed');
-    await loadSecurity();
   },
   'open-palette'() {
     openPalette();
@@ -5395,6 +5412,10 @@ const ACTIONS = {
     try {
       await googleFlow('/api/auth/google/start', { remember }, (p) => {
         if (p.status === 'done') return boot();
+        if (p.status === 'two_factor') {
+          S.auth = { ...S.auth, view: 'verify', challenge: p.challenge, message: '' };
+          return renderAuth();
+        }
         S.auth = { ...S.auth, view: 'login', message: p.status === 'expired' ? 'Google sign-in took too long. Try again.' : p.error ?? 'Google sign-in didn’t finish.' };
         renderAuth();
       });
@@ -6109,7 +6130,7 @@ async function onChange(e) {
       $('#restore-confirm').innerHTML = `<div class="callout warn restore-box">
         <b>Restore the backup from ${esc(String(b.exported_at ?? '').slice(0, 10) || 'an unknown date')}?</b>
         It has ${plural(b.integrations?.length ?? 0, 'tool')}, ${plural(b.tasks?.length ?? 0, 'task')} and ${plural(b.assistant_threads?.length ?? 0, 'conversation')}.
-        They replace everything in the app now. Your account and Claude API key stay as they are; other tools’ keys need adding again.
+        They replace everything in the app now. Your account and Claude API key stay as they are; other tools’ keys need adding again. Automations come back switched off, so you can look them over and turn on the ones you want.
         <div class="field"><label for="restore-password">Your password</label><input class="input" id="restore-password" type="password" autocomplete="current-password"></div>
         <div class="form-actions"><button class="btn danger" data-action="confirm-restore">Replace with the backup</button><button class="btn ghost" data-action="cancel-restore">Cancel</button></div></div>`;
     } catch (err) {

@@ -94,7 +94,7 @@ test('your data: an inventory, where it goes, retention, session privacy, and er
   assert.equal(applySessionPrivacy({ read_sessions: true, session_titles: true }), 0);
 
   // Restoring a backup replaces everything, so it needs your password too.
-  const backup = (await call('GET', '/api/backup')).body;
+  const backup = (await call('POST', '/api/backup', { password: PASSWORD })).body;
   assert.equal((await call('POST', '/api/restore', { backup })).status, 403, 'a signed-in session alone can’t restore');
   assert.equal((await call('POST', '/api/restore', { password: 'wrong password', backup })).status, 403);
   assert.equal((await call('POST', '/api/restore', { password: PASSWORD, backup })).status, 200);

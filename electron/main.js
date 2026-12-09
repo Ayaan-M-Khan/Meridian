@@ -401,7 +401,14 @@ if (handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
       return { action: 'deny' };
     });
     win.webContents.on('will-navigate', (event, url) => {
-      if (url.startsWith(origin)) return;
+      // The same origin exactly (scheme, host and port), not just an address that starts the same way (:4317 vs :43170).
+      let sameOrigin = false;
+      try {
+        sameOrigin = new URL(url).origin === new URL(origin).origin;
+      } catch {
+        sameOrigin = false;
+      }
+      if (sameOrigin) return;
       event.preventDefault();
       if (/^https?:\/\//.test(url)) shell.openExternal(url);
     });

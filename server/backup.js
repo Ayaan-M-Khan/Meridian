@@ -10,7 +10,9 @@ import { db, tx, getSettings, setRaw, addEvent } from './db.js';
 import { adapters } from './adapters/index.js';
 import { encrypt } from './crypto.js';
 import { HttpError, NOTE_MAX, nowIso, storedTags } from './util.js';
-import { cleanSchedule, nextRun, setChain } from './automations.js';
+import { cleanSchedule, setChain } from './automations.js';
+import { cleanFolder } from './team.js';
+import { restoredSettings } from './settings-rules.js';
 import { PARTS, REASONS, forgetRatings, rateable } from './ratings.js';
 
 export const BACKUP_FORMAT = 'ai-command-center-backup';
@@ -162,12 +164,20 @@ export function restoreBackup(b, { keep = [] } = {}) {
       try {
         if (!['task', 'team', 'compare'].includes(a.mode)) continue;
         const schedule = cleanSchedule(typeof a.schedule === 'string' ? JSON.parse(a.schedule) : a.schedule);
-        const next = a.enabled ? nextRun(schedule)?.toISOString() ?? null : null;
-        // One that only runs when you start it has no next time; a one-time one whose time has passed comes back off.
-        const enabled = a.enabled && (schedule.every === 'manual' || next) ? 1 : 0;
-        const { lastInsertRowid } = db.prepare('INSERT INTO automations(name, prompt, mode, folder, schedule, enabled, next_run_at, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?)')
-          .run(String(a.name).slice(0, 80), String(a.prompt).slice(0, 4000), a.mode, a.mode !== 'compare' && typeof a.folder === 'string' ? a.folder : null,
-            JSON.stringify(schedule), enabled, enabled ? next : null, a.created_at ?? now);
+        // Every automation comes back switched off: a backup file could hold a prompt you never wrote, so you look at
+        // each one and turn it on yourself. Its folder goes through the same checks as when you choose one (a full
+        // path to a folder that exists, not a drive root, your home folder or Meridian's data); one that fails them,
+        // or isn't on this computer, is left empty.
+        let folder = null;
+        if (a.mode !== 'compare' && typeof a.folder === 'string' && a.folder.trim()) {
+          try {
+            folder = cleanFolder(a.folder) ? a.folder : null;
+          } catch {
+            folder = null;
+          }
+        }
+        const { lastInsertRowid } = db.prepare('INSERT INTO automations(name, prompt, mode, folder, schedule, enabled, next_run_at, created_at) VALUES(?, ?, ?, ?, ?, 0, NULL, ?)')
+          .run(String(a.name).slice(0, 80), String(a.prompt).slice(0, 4000), a.mode, folder, JSON.stringify(schedule), a.created_at ?? now);
         if (Number.isInteger(a.id)) newId.set(a.id, Number(lastInsertRowid));
         if (Number.isInteger(a.then_id)) chains.push([Number(lastInsertRowid), a.then_id]);
       } catch {
@@ -183,7 +193,8 @@ export function restoreBackup(b, { keep = [] } = {}) {
       }
     }
     if (b.settings && typeof b.settings === 'object') {
-      const s = { ...getSettings(), ...b.settings };
+      // Each value goes through the Settings page's checks; one that breaks them keeps your current value.
+      const s = restoredSettings(getSettings(), b.settings);
       setRaw('settings', s);
     }
     setRaw('summary_cache', undefined);

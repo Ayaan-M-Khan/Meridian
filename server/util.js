@@ -48,6 +48,26 @@ export function lastNDays(n, end = new Date()) {
   return Array.from({ length: n }, (_, i) => utcDay(addDays(t, i - (n - 1))));
 }
 
+/**
+ * Counts wrong tokens per caller (by address) and answers 429 once there are `max` in `windowMs`, so a token can't be
+ * guessed by trying many. Old entries are swept as it goes, so it never grows without bound.
+ */
+export function failureLimiter({ max = 20, windowMs = 15 * 60_000 } = {}) {
+  const seen = new Map();
+  const recent = (key, now) => (seen.get(key) ?? []).filter((t) => now - t < windowMs);
+  return {
+    check(key) {
+      if (recent(key, Date.now()).length >= max) throw new HttpError(429, 'Too many wrong tokens. Wait 15 minutes, then try again.');
+    },
+    fail(key) {
+      const now = Date.now();
+      if (seen.size > 1000) for (const [k, times] of seen) if (!times.some((t) => now - t < windowMs)) seen.delete(k);
+      seen.set(key, [...recent(key, now), now]);
+    },
+    clear: () => seen.clear(),
+  };
+}
+
 export class HttpError extends Error {
   constructor(status, message) {
     super(message);

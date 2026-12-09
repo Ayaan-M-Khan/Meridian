@@ -85,12 +85,39 @@ export function qrSvg(text) {
   return svg.replace(/^<\?xml[^>]*>\s*/, '');
 }
 
-/** Ten recovery codes like 7KQ4-M2XP. Returns the codes to show once and the hashes to keep. */
+/**
+ * Ten recovery codes like 7KQ4-M2XP-R9TB (60 random bits each). Returns the codes to show once and the hashes to keep:
+ * each salted and hashed with scrypt, so a copy of the database can't be used to work the codes out. Codes from before
+ * 1.33 (8 characters, plain SHA-256) still work until they're used or replaced.
+ */
 export function newRecoveryCodes(n = 10) {
   const codes = Array.from({ length: n }, () => {
-    const raw = base32Encode(crypto.randomBytes(5)).slice(0, 8);
-    return `${raw.slice(0, 4)}-${raw.slice(4)}`;
+    const raw = base32Encode(crypto.randomBytes(8)).slice(0, 12);
+    return `${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8)}`;
   });
-  return { codes, hashes: codes.map((c) => sha256(normalizeRecovery(c))) };
+  return { codes, hashes: codes.map((c) => hashRecovery(normalizeRecovery(c))) };
+}
+const RECOVERY_SCRYPT = { N: 2 ** 14, r: 8, p: 1 };
+function hashRecovery(code, salt = crypto.randomBytes(16)) {
+  return `s1$${salt.toString('base64')}$${crypto.scryptSync(code, salt, 32, RECOVERY_SCRYPT).toString('base64')}`;
+}
+/** The index in `hashes` of the recovery code `code` (as typed), or -1. */
+export function findRecovery(hashes, code) {
+  const c = normalizeRecovery(code);
+  if (c.length !== 8 && c.length !== 12) return -1;
+  for (const [i, h] of hashes.entries()) {
+    if (typeof h !== 'string') continue;
+    if (h.startsWith('s1$')) {
+      if (c.length !== 12) continue;
+      const [, salt, want] = h.split('$');
+      const got = crypto.scryptSync(c, Buffer.from(salt, 'base64'), 32, RECOVERY_SCRYPT);
+      const w = Buffer.from(want, 'base64');
+      if (w.length === got.length && crypto.timingSafeEqual(w, got)) return i;
+    } else if (c.length === 8 && h.length === 64) {
+      const got = Buffer.from(sha256(c), 'hex');
+      if (crypto.timingSafeEqual(Buffer.from(h, 'hex'), got)) return i;
+    }
+  }
+  return -1;
 }
 export const normalizeRecovery = (c) => String(c ?? '').toUpperCase().replace(/[^A-Z2-7]/g, '');

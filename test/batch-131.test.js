@@ -168,7 +168,7 @@ test('chains: set, refused for itself, loops and long chains, cleared on delete,
 test('restore keeps clean tags and drops reminders', async () => {
   const id = addTask('completed', 'codex', 0, 'Backed up');
   db.prepare('UPDATE tasks SET tags = ?, remind_at = ? WHERE id = ?').run(JSON.stringify(['keep me']), iso(-1), id);
-  const backup = (await call('GET', '/api/backup')).json;
+  const backup = (await call('POST', '/api/backup', { password: 'Correct-Horse-Battery-42' })).json;
   assert.ok(backup, 'backup made');
   const t = backup.tasks.find((x) => x.id === id);
   t.tags = JSON.stringify(['ok', '<bad>']);
@@ -180,7 +180,7 @@ test('restore keeps clean tags and drops reminders', async () => {
 });
 
 test('restore keeps "then run" links, pointed at the restored automations, and drops one that would loop', async () => {
-  const backup = (await call('GET', '/api/backup')).json;
+  const backup = (await call('POST', '/api/backup', { password: 'Correct-Horse-Battery-42' })).json;
   const byName = (list, n) => list.find((x) => x.name === n);
   const [c, d, e] = ['C', 'D', 'E'].map((n) => byName(backup.automations, n));
   assert.equal(c.then_id, d.id, 'the backup has the link');

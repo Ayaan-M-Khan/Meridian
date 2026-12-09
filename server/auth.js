@@ -15,7 +15,7 @@ import { db, notify } from './db.js';
 import { sha256, randomToken, safeEqual, encrypt, decrypt } from './crypto.js';
 import { HttpError, nowIso } from './util.js';
 import { APP_VERSION } from './version.js';
-import { newRecoveryCodes, newSecret, normalizeRecovery, otpauthUri, qrSvg, verifyCode } from './totp.js';
+import { findRecovery, newRecoveryCodes, newSecret, otpauthUri, qrSvg, verifyCode } from './totp.js';
 import {
   cancelGoogleFlow, callbackPage, finishGoogleFlow, googleStatus, pollGoogleFlow, removeGoogleClient, saveGoogleClient, startGoogleFlow,
 } from './google-auth.js';
@@ -26,17 +26,35 @@ const LONG_DAYS = 30;
 const SHORT_HOURS = 12;
 const TOTP_AAD = 'totp-secret';
 
+// scrypt's cost: N = 2^17 (r 8, p 1), OWASP's recommended minimum. Hashes made before 1.33 used Node's default,
+// 2^14, and say so by having no cost field; they still work and are redone at the new cost at the next sign-in.
+const COST = 2 ** 17;
+const OLD_COST = 2 ** 14;
+const scryptAt = (password, salt, len, N) => scrypt(password, salt, len, { N, r: 8, p: 1, maxmem: 256 * 1024 * 1024 });
+
 export async function hashPassword(password) {
   const salt = crypto.randomBytes(16);
-  const hash = await scrypt(password, salt, 64);
-  return `scrypt$${salt.toString('base64')}$${hash.toString('base64')}`;
+  const hash = await scryptAt(password, salt, 64, COST);
+  return `scrypt$${COST}$${salt.toString('base64')}$${hash.toString('base64')}`;
 }
 
+function parseHash(stored) {
+  const parts = String(stored ?? '').split('$');
+  if (parts[0] !== 'scrypt') return null;
+  const [N, salt, hash] = parts.length === 3 ? [OLD_COST, parts[1], parts[2]] : parts.length === 4 ? [Number(parts[1]), parts[2], parts[3]] : [];
+  // Only powers of two from 2^14 to today's cost: a stored cost can't make a check use more time or memory.
+  if (!salt || !hash || !Number.isInteger(Math.log2(N)) || N < OLD_COST || N > COST) return null;
+  return { N, salt, hash };
+}
+
+/** True when a stored hash is below today's cost, so the next sign-in should redo it. */
+export const needsRehash = (stored) => (parseHash(stored)?.N ?? 0) < COST;
+
 export async function verifyPassword(password, stored) {
-  const [alg, salt, hash] = String(stored ?? '').split('$');
-  if (alg !== 'scrypt' || !salt || !hash) return false;
-  const expected = Buffer.from(hash, 'base64');
-  const actual = await scrypt(String(password), Buffer.from(salt, 'base64'), expected.length);
+  const h = parseHash(stored);
+  if (!h) return false;
+  const expected = Buffer.from(h.hash, 'base64');
+  const actual = await scryptAt(String(password), Buffer.from(h.salt, 'base64'), expected.length, h.N);
   return crypto.timingSafeEqual(expected, actual);
 }
 
@@ -93,7 +111,8 @@ function parseCookies(header = '') {
 function setCookie(req, res, value, maxAgeSec) {
   const parts = [`${COOKIE}=${value}`, 'HttpOnly', 'SameSite=Strict', 'Path=/'];
   if (maxAgeSec != null) parts.push(`Max-Age=${maxAgeSec}`);
-  if (req.secure) parts.push('Secure');
+  // Secure over HTTPS, and always when ACC_SECURE_COOKIE=1 (a server reached over the network behind HTTPS).
+  if (req.secure || process.env.ACC_SECURE_COOKIE === '1') parts.push('Secure');
   res.setHeader('Set-Cookie', parts.join('; '));
 }
 
@@ -116,7 +135,7 @@ export function startSession(req, res, userId, { method = 'password', remember =
   // Without "keep me signed in", the cookie lasts until the app or browser closes.
   setCookie(req, res, token, remember ? LONG_DAYS * 86_400 : null);
   const where = deviceOf(req.get('user-agent'));
-  notify({ kind: 'security', severity: 'info', title: 'New sign-in', body: `${method === 'google' ? 'With Google' : method === 'password+2fa' ? 'With your password and a verification code' : 'With your password'}, from ${where}. If this wasn’t you, change your password and sign out other sessions in Sign-in & security.`, dedupe: `signin:${sha256(token).slice(0, 12)}` });
+  notify({ kind: 'security', severity: 'info', title: 'New sign-in', body: `${method === 'google' ? 'With Google' : method === 'google+2fa' ? 'With Google and a verification code' : method === 'password+2fa' ? 'With your password and a verification code' : 'With your password'}, from ${where}. If this wasn’t you, change your password and sign out other sessions in Sign-in & security.`, dedupe: `signin:${sha256(token).slice(0, 12)}` });
 }
 
 const tokenOf = (req) => parseCookies(req.headers.cookie)[COOKIE];
@@ -151,8 +170,16 @@ export function pruneSessions() {
 const attempts = new Map(); // ip -> times
 const failures = new Map(); // user id -> times of wrong passwords or codes
 const WINDOW = 15 * 60_000;
+// Keys whose times are all older than the window are dropped, at most once a minute, so the maps can't grow for ever.
+let swept = 0;
+function sweep(now) {
+  if (now - swept < 60_000) return;
+  swept = now;
+  for (const m of [attempts, failures]) for (const [k, times] of m) if (!times.some((t) => now - t < WINDOW)) m.delete(k);
+}
 function throttle(key, max = 10) {
   const now = Date.now();
+  sweep(now);
   const recent = (attempts.get(key) ?? []).filter((t) => now - t < WINDOW);
   if (recent.length >= max) throw new HttpError(429, 'Too many sign-in attempts. Wait 15 minutes, then try again.');
   recent.push(now);
@@ -165,9 +192,9 @@ function lockedOut(userId) {
   return recent.length >= 20;
 }
 const failed = (userId) => userId && failures.set(userId, [...(failures.get(userId) ?? []), Date.now()]);
-export const resetThrottleForTests = () => {
+export const resetThrottleForTests = ({ keepFailures = false } = {}) => {
   attempts.clear();
-  failures.clear();
+  if (!keepFailures) failures.clear();
 };
 
 // ── Two-step verification ────────────────────────────────────────────────────────────────────────────────────────
@@ -183,18 +210,37 @@ function checkSecondFactor(user, code) {
     return 'code';
   }
   const hashes = JSON.parse(user.recovery_hashes ?? '[]');
-  const h = sha256(normalizeRecovery(code));
-  const i = normalizeRecovery(code).length === 8 ? hashes.indexOf(h) : -1;
+  const i = findRecovery(hashes, code);
   if (i >= 0) {
-    hashes.splice(i, 1);
+    const [h] = hashes.splice(i, 1);
     db.prepare('UPDATE users SET recovery_hashes = ? WHERE id = ?').run(JSON.stringify(hashes), user.id);
-    notify({ kind: 'security', severity: 'warn', title: 'A recovery code was used', body: `${hashes.length} recovery code${hashes.length === 1 ? '' : 's'} left. Make new ones in Sign-in & security if you’re running low.`, dedupe: `recovery:${h.slice(0, 12)}` });
+    notify({ kind: 'security', severity: 'warn', title: 'A recovery code was used', body: `${hashes.length} recovery code${hashes.length === 1 ? '' : 's'} left. Make new ones in Sign-in & security if you’re running low.`, dedupe: `recovery:${sha256(h).slice(0, 12)}` });
     return 'recovery';
   }
   return null;
 }
 
 const userRow = (id) => db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+
+/** A second-factor challenge after a right password or a Google sign-in; it lasts 5 minutes and allows 5 tries. */
+function newChallenge(userId, remember, via) {
+  const token = randomToken();
+  for (const [k, c] of challenges) if (Date.now() - c.created > 5 * 60_000) challenges.delete(k);
+  challenges.set(sha256(token), { userId, remember: Boolean(remember), created: Date.now(), tries: 0, via });
+  return token;
+}
+
+/** Signed in with Google (and its second factor, when that's on) in the last 10 minutes: may set a forgotten password. */
+const viaGoogleRecently = (user) => ['google', 'google+2fa'].includes(user.method) && Date.now() - user.started < 10 * 60_000;
+
+/** For other routes that ask for your password again: throttled, and wrong ones count toward the lockout. */
+export async function confirmPassword(userId, password) {
+  throttle(`confirm:${userId}`);
+  const u = userRow(userId);
+  if (!u) throw new HttpError(403, 'That password isn’t right.');
+  if (lockedOut(u.id)) throw new HttpError(429, 'This account is locked for 15 minutes after too many wrong passwords.');
+  await requirePassword(u, password);
+}
 
 async function requirePassword(user, password) {
   if (typeof password !== 'string' || !(await verifyPassword(password, user.pass_hash))) {
@@ -218,7 +264,10 @@ export function authRoutes(app) {
     validateUsername(username);
     const problem = passwordProblem(password, username.trim());
     if (problem) throw new HttpError(400, problem);
-    const { lastInsertRowid } = db.prepare('INSERT INTO users(username, pass_hash, created_at, password_changed_at) VALUES(?, ?, ?, ?)').run(username.trim(), await hashPassword(password), nowIso(), nowIso());
+    const passHash = await hashPassword(password);
+    // Checked again after hashing: two setup requests at once would otherwise both pass the check above.
+    if (userCount() > 0 || !setupCode) throw new HttpError(409, 'An account already exists. Sign in instead.');
+    const { lastInsertRowid } = db.prepare('INSERT INTO users(username, pass_hash, created_at, password_changed_at) VALUES(?, ?, ?, ?)').run(username.trim(), passHash, nowIso(), nowIso());
     setupCode = null;
     startSession(req, res, Number(lastInsertRowid), { remember: Boolean(remember) });
     res.json({ ok: true });
@@ -228,17 +277,17 @@ export function authRoutes(app) {
     throttle(req.ip);
     const { username, password, remember } = req.body ?? {};
     const row = typeof username === 'string' ? db.prepare('SELECT * FROM users WHERE username = ?').get(username.trim()) : null;
-    if (row && lockedOut(row.id)) throw new HttpError(429, 'This account is locked for 15 minutes after too many wrong passwords.');
+    // Wrong passwords count against a username that doesn't exist too, so being locked out doesn't show that one does.
+    const who = row?.id ?? (typeof username === 'string' && username.trim() ? `name:${username.trim().toLowerCase().slice(0, 64)}` : null);
+    if (who && lockedOut(who)) throw new HttpError(429, 'This account is locked for 15 minutes after too many wrong passwords.');
     const ok = typeof password === 'string' && (await verifyPassword(password, row?.pass_hash ?? (await dummy()))) && Boolean(row);
     if (!ok) {
-      failed(row?.id);
+      failed(who);
       throw new HttpError(401, 'Username or password is incorrect.');
     }
+    if (needsRehash(row.pass_hash)) db.prepare('UPDATE users SET pass_hash = ? WHERE id = ?').run(await hashPassword(password), row.id);
     if (row.totp_secret_enc) {
-      const token = randomToken();
-      for (const [k, c] of challenges) if (Date.now() - c.created > 5 * 60_000) challenges.delete(k);
-      challenges.set(sha256(token), { userId: row.id, remember: Boolean(remember), created: Date.now(), tries: 0 });
-      return res.json({ ok: true, twoFactor: true, challenge: token });
+      return res.json({ ok: true, twoFactor: true, challenge: newChallenge(row.id, Boolean(remember), 'password') });
     }
     startSession(req, res, row.id, { remember: Boolean(remember) });
     res.json({ ok: true });
@@ -263,7 +312,7 @@ export function authRoutes(app) {
       throw new HttpError(401, c.tries >= 5 ? 'Too many wrong codes. Sign in again.' : 'That code isn’t right. Use the newest code from your authenticator app, or a recovery code.');
     }
     challenges.delete(key);
-    startSession(req, res, user.id, { method: 'password+2fa', remember: c.remember });
+    startSession(req, res, user.id, { method: c.via === 'google' ? 'google+2fa' : 'password+2fa', remember: c.remember });
     res.json({ ok: true, recovery: used === 'recovery' });
   });
 
@@ -286,6 +335,8 @@ export function authRoutes(app) {
   app.post('/api/auth/google/poll', (req, res) => {
     const r = pollGoogleFlow(req.body?.flow);
     if (r.status === 'done' && r.purpose === 'login') {
+      // Two-step verification is asked for after Google too: Google proves who you are to Google, not your second factor here.
+      if (userRow(r.userId)?.totp_secret_enc) return res.json({ status: 'two_factor', challenge: newChallenge(r.userId, r.remember, 'google') });
       startSession(req, res, r.userId, { method: 'google', remember: r.remember });
       return res.json({ status: 'done' });
     }
@@ -305,7 +356,7 @@ export function securityRoutes(app) {
     const sessions = db.prepare('SELECT token_hash, created_at, last_seen, user_agent, method, persistent, expires_at FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY last_seen DESC').all(u.id, Date.now());
     res.json({
       username: u.username,
-      can_reset_without_password: req.user.method === 'google' && Date.now() - req.user.started < 10 * 60_000,
+      can_reset_without_password: viaGoogleRecently(req.user),
       password_changed_at: u.password_changed_at ?? u.created_at,
       two_factor: Boolean(u.totp_secret_enc),
       recovery_left: u.totp_secret_enc ? JSON.parse(u.recovery_hashes ?? '[]').length : null,
@@ -328,7 +379,7 @@ export function securityRoutes(app) {
     const u = userRow(req.user.id);
     const { current, next } = req.body ?? {};
     // A forgotten password: right after signing in with your linked Google account, you can set a new one without it.
-    const viaGoogle = req.user.method === 'google' && Date.now() - req.user.started < 10 * 60_000 && !current;
+    const viaGoogle = viaGoogleRecently(req.user) && !current;
     if (!viaGoogle) await requirePassword(u, current);
     const problem = passwordProblem(next, u.username);
     if (problem) throw new HttpError(400, problem);
@@ -396,16 +447,30 @@ export function securityRoutes(app) {
   });
 
   // Sign in with Google: your OAuth client, then linking your Google account.
-  app.put('/api/security/google-client', (req, res) => {
+  // Both need your password: the client decides which Google sign-in this app trusts.
+  app.put('/api/security/google-client', async (req, res) => {
+    throttle(`gclient:${req.user.id}`);
+    const u = userRow(req.user.id);
+    if (lockedOut(u.id)) throw new HttpError(429, 'This account is locked for 15 minutes after too many wrong passwords.');
+    await requirePassword(u, req.body?.password);
     saveGoogleClient(req.body ?? {});
     res.json(googleStatus(req.user.id));
   });
-  app.delete('/api/security/google-client', (req, res) => {
+  app.delete('/api/security/google-client', async (req, res) => {
+    throttle(`gclient:${req.user.id}`);
+    const u = userRow(req.user.id);
+    if (lockedOut(u.id)) throw new HttpError(429, 'This account is locked for 15 minutes after too many wrong passwords.');
+    await requirePassword(u, req.body?.password);
     removeGoogleClient();
     res.json(googleStatus(req.user.id));
   });
-  app.post('/api/security/google/link', (req, res) => {
-    res.json(startGoogleFlow(req, { purpose: 'link', userId: req.user.id }));
+  // Linking asks for your password: a linked Google account can sign in and set a new password without the old one.
+  app.post('/api/security/google/link', async (req, res) => {
+    throttle(`glink:${req.user.id}`);
+    const u = userRow(req.user.id);
+    if (lockedOut(u.id)) throw new HttpError(429, 'This account is locked for 15 minutes after too many wrong passwords.');
+    await requirePassword(u, req.body?.password);
+    res.json(startGoogleFlow(req, { purpose: 'link', userId: u.id }));
   });
   app.post('/api/security/google/unlink', async (req, res) => {
     const u = userRow(req.user.id);

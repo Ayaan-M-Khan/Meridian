@@ -12,7 +12,10 @@ import { adapters } from './adapters/index.js';
 import { FAKE_CALLS, workspaceDir } from './adapters/local.js';
 import { nodeRuntime, runCli } from './local/cli.js';
 import { runTool } from './assistant-tools.js';
-import { HttpError, nowIso } from './util.js';
+import { HttpError, failureLimiter, nowIso } from './util.js';
+
+// A run's bridge token is long and random; this only stops a caller from trying many of them.
+const bridgeFailures = failureLimiter({ max: 50 });
 import { markUnusable } from './blocked.js';
 import { gitGuardEnv } from './local/git-guard.js';
 
@@ -97,7 +100,11 @@ export const engineHasTools = (engineId) => engineId === 'claude-api' || adapter
 export async function bridgeHandler(req, res) {
   const run = runs.get(req.params.run);
   const token = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
-  if (!run || !sameToken(token, run.token)) throw new HttpError(401, 'This run has ended.');
+  bridgeFailures.check(req.ip);
+  if (!run || !sameToken(token, run.token)) {
+    bridgeFailures.fail(req.ip);
+    throw new HttpError(401, 'This run has ended.');
+  }
   const { op, name, arguments: args } = req.body ?? {};
   if (op === 'list') {
     res.json({ tools: run.tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.input_schema })) });

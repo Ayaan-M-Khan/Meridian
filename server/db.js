@@ -351,6 +351,16 @@ export function setRaw(key, value) {
   ).run(key, JSON.stringify(value));
 }
 
+/** A model name goes on an AI app's command line, so one that isn't a plain name (from a restored backup, say) is dropped. */
+export const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:\/-]{0,79}$/;
+function cleanModels(m) {
+  const out = {};
+  if (m && typeof m === 'object' && !Array.isArray(m)) {
+    for (const [id, v] of Object.entries(m)) if (typeof v === 'string' && MODEL_NAME.test(v)) out[id] = v;
+  }
+  return out;
+}
+
 export function getSettings() {
   const saved = getRaw('settings') ?? {};
   return {
@@ -360,7 +370,7 @@ export function getSettings() {
     team_roles: { ...DEFAULT_SETTINGS.team_roles, ...(saved.team_roles ?? {}) },
     desktop: { ...DEFAULT_SETTINGS.desktop, ...(saved.desktop ?? {}) },
     privacy: { ...DEFAULT_SETTINGS.privacy, ...(saved.privacy ?? {}) },
-    engine_models: { ...(saved.engine_models ?? {}) },
+    engine_models: cleanModels(saved.engine_models),
     route_prefs: { ...(saved.route_prefs ?? {}) },
   };
 }

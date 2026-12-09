@@ -289,6 +289,23 @@ export const allTools = [...READ_TOOLS, ...ACTION_TOOLS];
 const normFolder = (s) => String(s ?? '').trim().replace(/^["']|["']$/g, '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 
 /**
+ * Whether `folder` appears in what the person wrote as a whole path of its own: not as the start of a longer path
+ * (a parent of the folder they named, "C:/Users" inside "C:/Users/you/site") nor in the middle of one.
+ */
+export function mentionsFolder(said, folder) {
+  if (!folder) return false;
+  for (let i = said.indexOf(folder); i >= 0; i = said.indexOf(folder, i + 1)) {
+    const before = i === 0 ? '' : said[i - 1];
+    const after = said.slice(i + folder.length, i + folder.length + 2);
+    const startsPath = !before || /[\s"'`(<[,;:=]/.test(before);
+    // A slash (or a folder-name character) right after means the person wrote a longer path that starts with this one.
+    const endsPath = !after || /^[\s"'`)>\],;!?]/.test(after) || /^\.(\s|$)/.test(after) || after === '.';
+    if (startsPath && endsPath) return true;
+  }
+  return false;
+}
+
+/**
  * The chat's tools for one conversation. A task in a folder can change files or run git there, so the chat may start
  * one only for a folder the person wrote in this conversation themselves. Text that comes back from tools or other
  * programs (a task result, a session title, a file) can't name a folder for it: a prompt injection that asks the AI to
@@ -300,7 +317,7 @@ export function toolsForConversation(tools, personTexts) {
     ...t,
     run(input) {
       const folder = typeof input?.folder === 'string' ? input.folder.trim() : '';
-      if (folder && !said.includes(normFolder(folder))) {
+      if (folder && !mentionsFolder(said, normFolder(folder))) {
         throw new ToolInputError('For safety, a task in a folder starts from the chat only when you’ve written that folder’s path in this conversation yourself. Ask the person to type the folder’s full path, or start the task from the Tasks page.');
       }
       return t.run(input);

@@ -110,6 +110,9 @@ let schedulerStarted = false;
 /** Starts the HTTP server. Resolves with the bound port and, on first run, the one-time setup code. */
 export function startServer({ host = '127.0.0.1', port = 4317 } = {}) {
   return new Promise((resolve, reject) => {
+    if (!isLoopback(host) && process.env.ACC_SECURE_COOKIE !== '1' && process.env.ACC_TRUST_PROXY !== '1') {
+      console.warn(`[acc] Listening on ${host}, beyond this computer, over plain HTTP: anyone on the network can read the sign-in cookie. Put it behind HTTPS and set ACC_TRUST_PROXY=1 (or ACC_SECURE_COOKIE=1).`);
+    }
     const server = createApp({ loopbackOnly: isLoopback(host) }).listen(port, host);
     server.once('error', reject);
     server.once('listening', () => {

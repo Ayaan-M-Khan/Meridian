@@ -2,7 +2,9 @@ import { db, tx, addEvent, notify } from './db.js';
 import { sha256, safeEqual } from './crypto.js';
 import { evaluateAlerts } from './alerts.js';
 import { recordProgress } from './eta.js';
-import { HttpError, nowIso } from './util.js';
+import { HttpError, failureLimiter, nowIso } from './util.js';
+
+export const ingestFailures = failureLimiter();
 
 export const TASK_STATUSES = ['running', 'queued', 'scheduled', 'completed', 'failed'];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -131,10 +133,13 @@ export function upsertUsage(integrationId, u, source) {
 
 /** POST /api/ingest/:id with `Authorization: Bearer <ingest token>`. Usage rows set that day's totals; they do not add up. */
 export function ingestHandler(req, res) {
+  ingestFailures.check(req.ip);
   const integration = db.prepare('SELECT id, name, ingest_hash, enabled FROM integrations WHERE id = ?').get(Number(req.params.id));
   const token = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
-  if (!integration?.ingest_hash || !token || !safeEqual(sha256(token), integration.ingest_hash))
+  if (!integration?.ingest_hash || !token || !safeEqual(sha256(token), integration.ingest_hash)) {
+    ingestFailures.fail(req.ip);
     throw new HttpError(401, 'Ingest token is missing or wrong.');
+  }
   if (!integration.enabled) throw new HttpError(409, 'This tool is turned off in Meridian.');
 
   const body = req.body ?? {};

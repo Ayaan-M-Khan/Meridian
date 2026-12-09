@@ -15,6 +15,7 @@ process.env.CLAUDE_CONFIG_DIR = path.join(tmp, 'claude');
 process.env.CODEX_HOME = path.join(tmp, 'codex');
 
 const { db } = await import('../server/db.js');
+const { encrypt } = await import('../server/crypto.js');
 const { startServer } = await import('../server/app.js');
 const { passwordProblem, resetThrottleForTests, deviceOf } = await import('../server/auth.js');
 const { base32Encode, codeAt, currentStep, verifyCode } = await import('../server/totp.js');
@@ -180,15 +181,17 @@ test('Google sign-in: client checks, linking, then signing in, with every token 
   resetThrottleForTests();
   const a = browser();
   assert.equal((await a.call('POST', '/api/auth/login', { username: 'owner', password: 'Another-Long-Password-9' })).status, 200);
-  assert.equal((await a.call('PUT', '/api/security/google-client', { client_id: 'not-a-client', client_secret: 'GOCSPX-abcdefghijkl' })).status, 400);
-  const saved = await a.call('PUT', '/api/security/google-client', { client_id: CLIENT, client_secret: 'GOCSPX-abcdefghijklmnop' });
+  assert.equal((await a.call('PUT', '/api/security/google-client', { client_id: 'not-a-client', client_secret: 'GOCSPX-abcdefghijkl', password: 'Another-Long-Password-9' })).status, 400);
+  const saved = await a.call('PUT', '/api/security/google-client', { client_id: CLIENT, client_secret: 'GOCSPX-abcdefghijklmnop', password: 'Another-Long-Password-9' });
   assert.equal(saved.status, 200);
   assert.equal(saved.body.configured, true);
   assert.equal(JSON.stringify(db.prepare("SELECT value FROM settings WHERE key = 'google_oauth'").get()).includes('GOCSPX-abcdefghijklmnop'), false, 'the client secret is stored encrypted');
   assert.equal((await fetch(`${base}/api/auth/status`).then((r) => r.json())).google, false, 'no button until an account is linked');
 
-  // Link.
-  const link = await a.call('POST', '/api/security/google/link');
+  // Link: a session alone isn't enough, it needs the password too.
+  assert.equal((await a.call('POST', '/api/security/google/link')).status, 403, 'no password, no linking');
+  assert.equal((await a.call('POST', '/api/security/google/link', { password: 'not the password' })).status, 403);
+  const link = await a.call('POST', '/api/security/google/link', { password: 'Another-Long-Password-9' });
   const url = new URL(link.body.url);
   assert.equal(url.origin + url.pathname, 'https://accounts.google.com/o/oauth2/v2/auth');
   assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
@@ -242,6 +245,33 @@ test('Google sign-in: client checks, linking, then signing in, with every token 
   assert.equal(forged.signedIn, false, 'a token not signed by Google’s key is refused');
   assert.match(forged.poll.error, /signature/);
   await assert.rejects(verifyIdToken('not.a.token', { clientId: CLIENT, nonce: 'n' }));
+
+  // With two-step verification on, Google sign-in asks for its code too, and only then gives a session.
+  setGoogleFetchForTests(async (url3, opts) => {
+    if (url3.includes('/certs')) return new Response(JSON.stringify({ keys: [jwk] }));
+    return new Response(JSON.stringify({ id_token: sign(claims), access_token: 'x' }));
+  });
+  const owner = db.prepare("SELECT id FROM users WHERE username = 'owner'").get();
+  const tfSecret = base32Encode(crypto.randomBytes(20));
+  db.prepare('UPDATE users SET totp_secret_enc = ?, totp_last_step = NULL, recovery_hashes = ? WHERE id = ?').run(encrypt(tfSecret, `totp-secret:${owner.id}`), '[]', owner.id);
+  const g2 = browser();
+  const st2 = await g2.call('POST', '/api/auth/google/start', {});
+  const u3 = new URL(st2.body.url);
+  claims = { ...claims, sub: 'g-1001', aud: CLIENT, iss: 'https://accounts.google.com', email_verified: true, exp: Math.floor(Date.now() / 1000) + 600, nonce: u3.searchParams.get('nonce') };
+  await fetch(`${base}/api/auth/google/callback?state=${u3.searchParams.get('state')}&code=ghi`);
+  const asked = await g2.call('POST', '/api/auth/google/poll', { flow: st2.body.flow });
+  assert.equal(asked.body.status, 'two_factor', 'Google alone isn’t enough when two-step is on');
+  assert.equal(g2.has(), false, 'no session before the code');
+  assert.equal((await g2.call('POST', '/api/auth/login/verify', { challenge: asked.body.challenge, code: '000000' === codeAt(tfSecret, currentStep()) ? '111111' : '000000' })).status, 401);
+  assert.equal((await g2.call('POST', '/api/auth/login/verify', { challenge: asked.body.challenge, code: codeAt(tfSecret, currentStep()) })).status, 200);
+  const g2sec = (await g2.call('GET', '/api/security')).body;
+  assert.equal(g2sec.sessions.find((x) => x.current).method, 'google+2fa');
+  assert.equal(g2sec.can_reset_without_password, true);
+  db.prepare('UPDATE users SET totp_secret_enc = NULL, totp_last_step = NULL, recovery_hashes = NULL WHERE id = ?').run(owner.id);
+
+  // Removing the Google client needs the password.
+  assert.equal((await a.call('DELETE', '/api/security/google-client', {})).status, 403);
+  assert.equal((await a.call('DELETE', '/api/security/google-client', { password: 'nope' })).status, 403);
 
   // Unlinking needs the password.
   assert.equal((await a.call('POST', '/api/security/google/unlink', { password: 'nope' })).status, 403);
