@@ -54,7 +54,10 @@ exit 0
 export function repositoryHooks(folder) {
   if (!folder) return [];
   // GIT_CONFIG_COUNT=0: the repository's own settings, not a check already in this environment.
-  const git = (args) => spawnSync('git', args, { cwd: folder, encoding: 'utf8', windowsHide: true, timeout: 10_000, env: { ...process.env, GIT_CONFIG_COUNT: '0' } });
+  // Meridian's own settings (ACC_*: its encryption key, data folder) never reach git or anything a repository's config
+  // makes it run, as with every other program the app starts (childEnv in cli.js).
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^ACC_/i.test(k)));
+  const git = (args) => spawnSync('git', args, { cwd: folder, encoding: 'utf8', windowsHide: true, timeout: 10_000, env: { ...env, GIT_CONFIG_COUNT: '0' } });
   try {
     let dir = git(['config', '--get', 'core.hooksPath']).stdout?.trim();
     if (dir) dir = path.resolve(git(['rev-parse', '--show-toplevel']).stdout?.trim() || folder, dir.replace(/^~(?=[\\/])/, os.homedir()));

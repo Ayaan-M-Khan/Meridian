@@ -203,8 +203,15 @@ const pendingTotp = new Map(); // user id -> { secret, created }
 
 /** A verification code or an unused recovery code. Recovery codes work once. */
 function checkSecondFactor(user, code) {
-  const secret = decrypt(user.totp_secret_enc, `${TOTP_AAD}:${user.id}`);
-  const step = verifyCode(secret, code, { after: user.totp_last_step ?? -1 });
+  // A secret that can't be opened (the encryption key changed or was lost) still leaves the recovery codes, which are
+  // only hashes and need no key: they're the way back in, so they're tried either way.
+  let secret = null;
+  try {
+    secret = decrypt(user.totp_secret_enc, `${TOTP_AAD}:${user.id}`);
+  } catch (err) {
+    console.error('[acc] two-step secret could not be decrypted:', err.message);
+  }
+  const step = secret == null ? null : verifyCode(secret, code, { after: user.totp_last_step ?? -1 });
   if (step != null) {
     db.prepare('UPDATE users SET totp_last_step = ? WHERE id = ?').run(step, user.id);
     return 'code';

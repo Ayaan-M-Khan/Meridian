@@ -141,3 +141,14 @@ test('recovery codes: 60-bit, salted with scrypt, and old ones still work', () =
   assert.equal(findRecovery(legacy, '7kq4-m2xp'), 0);
   assert.equal(findRecovery(legacy, '7KQ4-M2XQ'), -1);
 });
+
+test('a recovery code still signs you in when the two-step secret can’t be decrypted', async () => {
+  resetThrottleForTests();
+  const { codes, hashes } = newRecoveryCodes(2);
+  db.prepare("UPDATE users SET totp_secret_enc = 'not-decryptable', totp_last_step = NULL, recovery_hashes = ? WHERE username = 'owner'").run(JSON.stringify(hashes));
+  const first = await call('POST', '/api/auth/login', { username: 'owner', password: PASSWORD });
+  assert.equal(first.body.twoFactor, true);
+  assert.equal((await call('POST', '/api/auth/login/verify', { challenge: first.body.challenge, code: '123456' })).status, 401, 'a 6-digit code can’t be checked, and is refused');
+  assert.equal((await call('POST', '/api/auth/login/verify', { challenge: first.body.challenge, code: codes[0] })).status, 200);
+  db.prepare("UPDATE users SET totp_secret_enc = NULL, recovery_hashes = NULL WHERE username = 'owner'").run();
+});
