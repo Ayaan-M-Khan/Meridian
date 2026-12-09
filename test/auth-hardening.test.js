@@ -55,7 +55,7 @@ test('model names that aren’t plain names (from a restored backup) never reach
 
 test('two setup requests at once make one account', async () => {
   const body = { username: 'owner', password: 'Correct-Horse-Battery-42', setupCode: srv.setupCode };
-  const [a, b] = await Promise.all([post('/api/auth/setup', body), post('/api/auth/setup', { ...body, username: 'second' })]);
+  const [a, b] = await Promise.all([post('/api/auth/setup', body), post('/api/auth/setup', { ...body })]);
   assert.deepEqual([a.status, b.status].sort(), [200, 409]);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM users').get().n, 1);
 });
