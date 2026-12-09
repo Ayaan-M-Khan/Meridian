@@ -2661,6 +2661,7 @@ function cloudBackupsList(d) {
   }).join('');
   const del = S.cloudDeleteOpen
     ? `<div class="callout warn small">Delete all ${copies(list.length)} from the cloud? This can’t be undone. Your data on this computer stays as it is.${S.cloudSync?.enabled ? ' Cloud sync stays on and uploads a new copy within the hour; turn it off first to stop that.' : ''}
+        <div class="field"><label for="cloud-delete-password">Your password</label><input class="input" id="cloud-delete-password" type="password" autocomplete="current-password"></div>
         <div class="form-actions"><button class="btn danger small" data-action="cloud-delete">${ICON.trash}Delete them</button><button class="btn ghost small" data-action="cloud-delete-cancel">Cancel</button></div></div>`
     : '';
   return `<div class="cloud-list"><div class="cloud-list-head"><b class="small">In the cloud</b>
@@ -5263,8 +5264,18 @@ const ACTIONS = {
     redrawCloudSync();
   },
   async 'cloud-delete'(el) {
+    const password = $('#cloud-delete-password')?.value ?? '';
+    if (!password) {
+      $('#cloud-delete-password')?.focus();
+      return toast('Enter your password to delete them.', true);
+    }
     el.disabled = true;
-    const r = await api('/api/cloud-sync/delete', { method: 'POST' });
+    let r;
+    try {
+      r = await api('/api/cloud-sync/delete', { method: 'POST', body: { password } });
+    } finally {
+      el.disabled = false;
+    }
     S.cloudSync = r;
     S.cloudSyncAt = Date.now();
     S.cloudBackups = [];

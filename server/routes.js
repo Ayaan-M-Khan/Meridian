@@ -386,7 +386,11 @@ export function apiRoutes(app) {
     res.json(syncView());
   });
   app.get('/api/cloud-sync/backups', async (req, res) => res.json({ backups: await listCloudBackups() }));
-  app.post('/api/cloud-sync/delete', async (req, res) => res.json({ ...(await deleteCloudBackups()), ...syncView() }));
+  // Deleting the cloud copies can't be undone, so like restoring it asks for your password again.
+  app.post('/api/cloud-sync/delete', async (req, res) => {
+    await checkPassword(req.user.id, req.body?.password);
+    res.json({ ...(await deleteCloudBackups()), ...syncView() });
+  });
   app.post('/api/cloud-sync/restore', async (req, res) => {
     const { password, id, passphrase, keep_syncing } = req.body ?? {};
     await checkPassword(req.user.id, password);

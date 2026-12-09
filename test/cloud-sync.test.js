@@ -271,7 +271,12 @@ test('over HTTP: signed in, and restoring asks for your password', async (t) => 
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
   assert.equal(ok.body.cloud_sync.enabled, true);
   assert.equal((await call('POST', '/api/cloud-sync/upload')).status, 200);
-  const del = await call('POST', '/api/cloud-sync/delete');
+  // Deleting the cloud copies asks for the password too: a session alone deletes nothing.
+  assert.equal((await call('POST', '/api/cloud-sync/delete')).status, 403);
+  assert.equal((await call('POST', '/api/cloud-sync/delete', { password: 'wrong password!' })).status, 403);
+  assert.equal((await call('GET', '/api/cloud-sync/backups')).body.backups.length, 2, 'nothing was deleted');
+  const del = await call('POST', '/api/cloud-sync/delete', { password: 'a long test password' });
+  assert.equal(del.status, 200, JSON.stringify(del.body));
   assert.equal(del.body.deleted, 2);
   assert.equal((await call('POST', '/api/cloud-sync/disable')).body.enabled, false);
 });
