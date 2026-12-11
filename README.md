@@ -58,20 +58,19 @@ One dashboard for your AI tools: what's running, what's next, what you've spent,
 
 ## Desktop app (Windows)
 
-The candidate builds as `RunFex-Setup-<version>.exe` and creates RunFex Start menu and desktop shortcuts. Existing production downloads are still named `Meridian-Setup-<version>.exe`. Open it like any other app. On first launch, choose a username and password.
+Download the latest `RunFex-Setup-<version>.exe` from [GitHub Releases](../../releases/latest). The installer creates RunFex Start menu and desktop shortcuts. On a fresh install, open RunFex and choose a username and password.
 
-The app isn't code-signed yet, so Windows SmartScreen may warn you the first time. Choose **More info → Run anyway**.
+The Windows installer is unsigned. Verify its SHA-256 checksum against the release notes before installing.
 
 ### Upgrading from Meridian
 
 Meridian v1.33.0 can still locate the release page, but its built-in updater
-does not accept the download URL under the new GitHub repository name. Once
-a RunFex release is published, close Meridian, download the
-`RunFex-Setup-*.exe` from [GitHub Releases](../../releases/latest), and run it
-over the existing install. Do not uninstall first; the in-place installer is
-designed to keep the existing profile, settings and sessions. Review the
-release notes for the specific file and checksum. Until a RunFex installer is
-listed on Releases, the draft PR and CI artifacts are not production updates.
+cannot download from the renamed repository. For this one-time manual upgrade,
+close Meridian, download `RunFex-Setup-1.33.1.exe` from the
+[RunFex 1.33.1 release](https://github.com/Ayaan-M-Khan/RunFex/releases/tag/v1.33.1) and run it over the existing
+installation. **Do not uninstall first.** The in-place upgrade keeps the
+existing profile, settings and sessions. The release notes list the checksum
+and explain what to do if a taskbar pin still shows the old name.
 
 The desktop app keeps its data in `%APPDATA%\Meridian\data`. It syncs, raises alerts, runs tasks and accepts task reports only while it's running. Its local server listens on port 4317, or a free port if 4317 is taken.
 
