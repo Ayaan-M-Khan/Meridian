@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][ValidateSet('fresh','upgrade','upgrade-default','upgrade-interrupted','public-update')][string]$Scenario)
+param([Parameter(Mandatory)][ValidateSet('fresh','upgrade','upgrade-default','upgrade-interrupted','runfex-upgrade','public-update')][string]$Scenario)
 $ErrorActionPreference = 'Stop'
 # This script intentionally exercises the production installer identity. Never run it on a host install.
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
@@ -53,6 +53,7 @@ function Stop-FixtureApp {
 }
 try {
   $headers = @{}
+  $sourceVersion = '1.33.0'
   if ($Scenario -eq 'fresh') {
     Install-Checked $candidate '/S' -LearnDefault
   } else {
@@ -60,6 +61,15 @@ try {
       $fixtureInstaller = (Resolve-Path 'dist-update-fixture/RunFex-Setup-1.33.0.exe').Path
       Install-Checked $fixtureInstaller '/S' -LearnDefault
       if ((Get-Item -LiteralPath $exe).VersionInfo.ProductName -cne 'RunFex') { throw 'The update fixture must be RunFex.' }
+    } elseif ($Scenario -eq 'runfex-upgrade') {
+      $sourceVersion = '1.33.1'
+      if ([version]$version -le [version]$sourceVersion) { throw 'The RunFex candidate must be newer than the source release.' }
+      $previous = Join-Path $root 'RunFex-Setup-1.33.1.exe'
+      Invoke-WebRequest 'https://github.com/Ayaan-M-Khan/RunFex/releases/download/v1.33.1/RunFex-Setup-1.33.1.exe' -OutFile $previous
+      if ((Get-FileHash $previous -Algorithm SHA256).Hash -ne '5706620925ab0c1b5c36e8f5cf364a787746dfa71facec87bf8d79d689236eba') {
+        throw 'The previous RunFex installer hash does not match the recorded GitHub release.'
+      }
+      Install-Checked $previous '/S' -LearnDefault
     } else {
       $legacy = Join-Path $root 'Meridian-Setup-1.33.0.exe'
       Invoke-WebRequest 'https://github.com/Ayaan-M-Khan/Meridian/releases/download/v1.33.0/Meridian-Setup-1.33.0.exe' -OutFile $legacy
@@ -73,7 +83,7 @@ try {
       }
     }
     Start-Process -FilePath $exe -ArgumentList '--hidden' -WindowStyle Hidden | Out-Null
-    if (!(Wait-App '1.33.0').setupRequired) { throw 'Legacy fixture unexpectedly has an account.' }
+    if (!(Wait-App $sourceVersion).setupRequired) { throw 'The source installation unexpectedly has an account.' }
     Stop-FixtureApp
     $db = Join-Path $profilePath 'data\acc.db'
     if (!(Test-Path -LiteralPath $db)) { throw 'Legacy profile database not found.' }
@@ -124,6 +134,10 @@ db.close();
       $version = $started.version
       Write-Host "RunFex confirmed Setup launch for $version; waiting for automatic relaunch."
     } else {
+      if ($Scenario -eq 'runfex-upgrade') {
+        Start-Process -FilePath $exe -ArgumentList '--hidden' -WindowStyle Hidden | Out-Null
+        $null = Wait-App $sourceVersion $headers
+      }
       # The installer must relaunch without a separate manual app start.
       Install-Checked $candidate '/S --updated --force-run'
     }
