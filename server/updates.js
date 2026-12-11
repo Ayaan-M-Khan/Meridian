@@ -199,7 +199,7 @@ async function fetchReleaseAsset(asset, fetchImpl) {
 
 /** Check the staged file again after any delay before launching the installer. */
 export async function verifyInstaller(file, asset) {
-  if (!hasIntegrityMetadata(asset)) throw new Error('This release has no published installer checksum or size. Use the release page.');
+  if (!hasIntegrityMetadata(asset)) throw new Error('This release lists no checksum or size for its installer. Use the release page.');
   const info = await fs.promises.lstat(file).catch(() => null);
   if (!info?.isFile() || info.size !== asset.size) throw new Error('The download was missing or incomplete. Try again.');
   const hash = crypto.createHash('sha256');
@@ -222,8 +222,9 @@ async function pruneStaging(root) {
 /** Downloads to a directory owned by this attempt and verifies the published size and SHA-256. */
 export async function downloadInstaller(asset, { fetchImpl = fetch, gh = runGh, dir = UPDATE_DIR } = {}) {
   if (!isInstallerAsset(asset)) throw new Error('That download isn’t from RunFex’s releases.');
-  if (!hasIntegrityMetadata(asset)) throw new Error('This release has no published installer checksum or size. Use the release page.');
+  if (!hasIntegrityMetadata(asset)) throw new Error('This release lists no checksum or size for its installer. Use the release page.');
   await fs.promises.mkdir(dir, { recursive: true });
+  if (!(await fs.promises.lstat(dir)).isDirectory()) throw new Error('The RunFex update folder is unavailable.');
   await pruneStaging(dir);
   const stage = await fs.promises.mkdtemp(path.join(dir, STAGING_PREFIX));
   const file = path.join(stage, asset.name);

@@ -20,12 +20,17 @@ pull requests and on pushes to `main`.
    setting and a saved conversation. Confirm the installer relaunches RunFex,
    the data stays in `%APPDATA%\Meridian`, and each RunFex shortcut opens the
    same signed-in installation.
-4. Run `node scripts/verify-published-update.mjs` to exercise the RunFex updater
+4. In the `upgrade-interrupted` scenario, start the update the way the app
+   does, with the old version still running, and stop that installer part-way.
+   Confirm the profile database and browser session data are still in
+   `%APPDATA%\Meridian`, then retry with the same `/S --updated --force-run`
+   flags and run the step 3 checks.
+5. Run `node scripts/verify-published-update.mjs` to exercise the RunFex updater
    against the latest public release. It verifies the canonical download URL,
    installer name, size and SHA-256 using an isolated database and download
    directory. This check does not start the downloaded installer.
 
-5. The `public-update` scenario builds a lower-version RunFex fixture from the
+6. The `public-update` scenario builds a lower-version RunFex fixture from the
    candidate code. It installs that fixture on a clean worker and uses the same
    update endpoints as Settings to install the latest public release. The check
    waits for automatic relaunch and verifies sign-in, settings, a saved

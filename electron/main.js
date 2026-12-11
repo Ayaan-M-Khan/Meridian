@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { moveAppFolder } from './migrate.js';
-import { launchUpdateInstaller } from './install-update.js';
+import { startInstaller } from './launch.js';
 import { canManageInstalledWindowsIntegration, handOffTarget, isNormalLaunch, parseInstallLocation, samePath, shortcutsToRepair } from './identity.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -392,7 +392,7 @@ if (handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
       globalThis.accInstallUpdate = async (file, asset) => {
         await backUpBeforeExit({ ms: 10_000 });
         await verifyInstaller(file, asset);
-        await launchUpdateInstaller(file);
+        await startInstaller(file, { spawnImpl: spawn });
         exitBackupDone = true;
         // Let the update request return while Setup waits for RunFex to exit.
         setTimeout(() => {
