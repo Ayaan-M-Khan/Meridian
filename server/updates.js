@@ -97,7 +97,10 @@ export function checkForUpdate({ force = false, fetchImpl = fetch, gh = runGh, c
     try {
       const { release: r, via } = await latestRelease(fetchImpl, gh);
       const tag = String(r.tag_name ?? '');
-      const asset = (r.assets ?? []).find((a) => /^[\w.-]*setup[\w.-]*\.exe$/i.test(a.name ?? '') && fromThisProject(a.browser_download_url));
+      // One-click install only for an installer GitHub lists a SHA-256 digest for, so the download is always checked
+      // before it runs. Without one, Settings links to the release page instead.
+      const asset = (r.assets ?? []).find((a) => /^[\w.-]*setup[\w.-]*\.exe$/i.test(a.name ?? '') && fromThisProject(a.browser_download_url)
+        && /^sha256:[0-9a-f]{64}$/i.test(a.digest ?? ''));
       out = {
         checked_at: nowIso(),
         latest: tag.replace(/^v/i, '') || null,
@@ -107,7 +110,7 @@ export function checkForUpdate({ force = false, fetchImpl = fetch, gh = runGh, c
         published_at: r.published_at ?? null,
         via,
         asset: asset && /^[\w.-]+$/.test(tag)
-          ? { name: asset.name, url: asset.browser_download_url, tag, via, size: asset.size ?? null, sha256: /^sha256:[0-9a-f]{64}$/i.test(asset.digest ?? '') ? asset.digest.slice(7).toLowerCase() : null }
+          ? { name: asset.name, url: asset.browser_download_url, tag, via, size: asset.size ?? null, sha256: asset.digest.slice(7).toLowerCase() }
           : null,
         error: null,
       };
@@ -184,8 +187,9 @@ export async function downloadInstaller(a, { fetchImpl = fetch, gh = runGh, dir 
   } catch {
     throw new Error('The download didn’t arrive. Try again.');
   }
+  if (!/^[0-9a-f]{64}$/.test(a.sha256 ?? '')) throw new Error('This release lists no checksum for its installer, so it can’t be installed from here. Use the release page.');
   if (a.size && buf.length !== a.size) throw new Error('The download was incomplete. Try again.');
-  if (a.sha256 && crypto.createHash('sha256').update(buf).digest('hex') !== a.sha256) throw new Error('The download didn’t match the release, so it wasn’t installed. Try again.');
+  if (crypto.createHash('sha256').update(buf).digest('hex') !== a.sha256) throw new Error('The download didn’t match the release, so it wasn’t installed. Try again.');
   return file;
 }
 
