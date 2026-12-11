@@ -1,0 +1,136 @@
+name: Publish RunFex v1.33.2
+on:
+  push:
+    branches: [release/publish-runfex-1.33.2]
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: publish-runfex-v1.33.2
+jobs:
+  verify-setup-abort:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 3e67666ddc7ffab3fe3c777cb727afc00d058a9e
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '48898744528'
+          name: RunFex-Windows-x64-check
+          path: release-artifacts
+      - name: Verify duplicate Setup is rejected before the app would close
+        shell: pwsh
+        run: |
+          $installer = (Resolve-Path 'release-artifacts/RunFex-Setup-1.33.2.exe').Path
+          $mutex = [System.Threading.Mutex]::new($false, '142f0647-14b0-5c03-a7de-b9cdb5cd6a52')
+          try {
+            @'
+          import assert from 'node:assert/strict';
+          import { spawn } from 'node:child_process';
+          import { once } from 'node:events';
+          import { startInstaller } from './electron/launch.js';
+          const deadline = setTimeout(() => process.exit(1), 20000);
+          let exited;
+          try {
+            const pending = startInstaller(process.argv[2], {
+              spawnImpl(file, args, options) {
+                const child = spawn(file, args, options);
+                exited = once(child, 'exit');
+                return child;
+              },
+            });
+            const [handoff, exit] = await Promise.allSettled([pending, exited]);
+            assert.deepEqual(exit.value, [2, null], 'The NSIS duplicate-instance exit code');
+            assert.equal(handoff.status, 'rejected', 'RunFex must stay open when duplicate Setup aborts');
+            assert.match(handoff.reason.message, /exit code 2/);
+            console.log('The actual v1.33.2 installer aborted with code 2 and RunFex refused the handoff.');
+          } finally {
+            clearTimeout(deadline);
+          }
+          '@ | node --input-type=module - $installer
+            if ($LASTEXITCODE -ne 0) { throw 'The duplicate Setup handoff check failed.' }
+          } finally {
+            $mutex.Dispose()
+          }
+  publish:
+    needs: verify-setup-abort
+    if: github.repository == 'Ayaan-M-Khan/RunFex' && github.ref == 'refs/heads/release/publish-runfex-1.33.2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERIFIED_MAIN_SHA: 3e67666ddc7ffab3fe3c777cb727afc00d058a9e
+      VERIFIED_WINDOWS_RUN: '48898744528'
+    steps:
+      - name: Verify and publish the tested Windows build
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo=Ayaan-M-Khan/RunFex
+          tag=v1.33.2
+          installer=RunFex-Setup-1.33.2.exe
+          artifacts="$RUNNER_TEMP/runfex-release"
+
+          gh api "repos/$repo/actions/runs/$VERIFIED_WINDOWS_RUN" | jq -e --arg sha "$VERIFIED_MAIN_SHA" '
+            .head_sha == $sha and .head_branch == "main" and .event == "push" and .status == "completed" and .conclusion == "success"
+          ' >/dev/null
+          test "$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)" = "$VERIFIED_MAIN_SHA"
+          existing="$(gh api "repos/$repo/releases" --paginate --jq ".[] | select(.tag_name == \"$tag\") | .id")"
+          test -z "$existing"
+
+          gh run download "$VERIFIED_WINDOWS_RUN" --repo "$repo" --name RunFex-Windows-x64-check --dir "$artifacts"
+          cd "$artifacts"
+          test -s "$installer"
+          test -s "$installer.blockmap"
+          test -s latest.yml
+          metadata="$(tr -d '\r' < latest.yml)"
+          grep -Fx 'version: 1.33.2' <<< "$metadata"
+          grep -Fx "path: $installer" <<< "$metadata"
+          sha512="$(openssl dgst -sha512 -binary "$installer" | openssl base64 -A)"
+          grep -Fx "sha512: $sha512" <<< "$metadata"
+          installer_sha="$(sha256sum "$installer" | cut -d " " -f 1)"
+          blockmap_sha="$(sha256sum "$installer.blockmap" | cut -d " " -f 1)"
+          metadata_sha="$(sha256sum latest.yml | cut -d " " -f 1)"
+
+          cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
+          ## Windows updater reliability
+
+          RunFex checks that Setup starts and stays running through the initial handoff. If Setup fails or exits immediately, RunFex stays open and explains how to retry. Downloads are staged separately and verified by size and SHA-256 before launching.
+
+          Use **Settings  Updates** from RunFex v1.33.1. From Meridian v1.33.0, download the RunFex installer below and run it over the existing installation. The tested upgrades preserved sign-in, settings, and saved conversations.
+
+          The Windows installer is unsigned.
+          NOTES
+          printf '\nInstaller SHA-256: `%s`\n' "$installer_sha" >> "$RUNNER_TEMP/release-notes.md"
+          gh release create "$tag" "$installer" "$installer.blockmap" latest.yml --repo "$repo" --target "$VERIFIED_MAIN_SHA" --draft \
+            --title "RunFex 1.33.2: Windows updater reliability" --notes-file "$RUNNER_TEMP/release-notes.md"
+
+          draft_id="$(gh api "repos/$repo/releases" --jq ".[] | select(.tag_name == \"$tag\" and .draft) | .id")"
+          test -n "$draft_id"
+          for attempt in 1 2 3 4 5; do
+            if gh api "repos/$repo/releases/$draft_id/assets" | jq -e \
+              --arg exe "$installer" --arg exe_sha "sha256:$installer_sha" \
+              --arg map_sha "sha256:$blockmap_sha" --arg meta_sha "sha256:$metadata_sha" '
+                length == 3 and
+                any(.[]; .name == $exe and .state == "uploaded" and .digest == $exe_sha) and
+                any(.[]; .name == ($exe + ".blockmap") and .state == "uploaded" and .digest == $map_sha) and
+                any(.[]; .name == "latest.yml" and .state == "uploaded" and .digest == $meta_sha)
+              ' >/dev/null; then
+              gh release edit "$tag" --repo "$repo" --draft=false --latest
+              exit 0
+            fi
+            sleep 2
+          done
+          echo 'The release stays a draft because uploaded asset digests did not match the checked build.' >&2
+          exit 1
+
