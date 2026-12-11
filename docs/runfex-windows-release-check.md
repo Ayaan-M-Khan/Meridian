@@ -1,35 +1,41 @@
-# RunFex Windows upgrade release check
+# RunFex Windows release check
 
-Use a disposable Windows VM or Sandbox, a throwaway local profile, and no real
-backups, accounts, secrets or cloud jobs. A cross-build does not count as a
-Windows upgrade test.
+Use a disposable GitHub-hosted Windows runner for the automated checks and an
+interactive disposable Windows VM for taskbar and notification checks. Use a
+throwaway account and sample data.
 
-1. Install the current Meridian release. Create a throwaway account and add a
-   sample task and setting; record the installed path and open it from the Start
-   menu, desktop and a taskbar pin. Close the app normally.
-2. Build the RunFex candidate with `npm ci` and `npm run dist -- --publish never`.
-   Record the setup filename, SHA-256, and signing status; never publish a
-   test build or use a production profile. The staged candidate is 1.33.1;
-   the shipped 1.33.0 updater ignores a candidate with an equal version.
-3. Run the candidate installer over Meridian. Check there is a single entry in
-   **Installed apps**, that its name and shortcuts show RunFex, and that old
-   shortcuts or pins don't lead to another copy. Check the plum-and-apricot mark
-   in the installer, app, tray and shortcuts.
-4. Sign in with the same test account and confirm the sample task and setting
-   survived. Close and reopen once from each existing shortcut. The files stay
-   at `%APPDATA%\Meridian` deliberately. The installed binary stays
-   `Meridian.exe` for existing pins; the visible installer is
-   `RunFex-Setup-<version>.exe`. Keep the app ID and update feed stable.
-5. Test the old updater separately from a manual installer run. In the isolated
-   harness, supply a mocked release response for the unchanged repository,
-   including the candidate filename and its exact checksum. Do not point a
-   real installation at a test build or publish a test release.
-6. With a mock Cloud Runner and throwaway records, confirm the existing desktop
-   connection still reads the feed and can retrieve a test backup. Test a
-   fresh connection separately; don't use production keys or data.
-7. Repeat a fresh RunFex install on a second disposable Windows profile.
-   Verify that launch and account setup work. Report installer filename and
-   hash, Windows and app versions, and a pass/fail for each check.
+## Automated checks
 
-Do not release if it opens an empty profile, changes the install identity,
-leaves a broken pin, or fails to restore a usable sign-in on restart.
+The [Windows verification workflow](../.github/workflows/windows.yml) runs on
+pull requests and on pushes to `main`.
+
+1. Run `npm ci`, `npm test` and `npm run dist -- --publish never`. Verify the
+   installer name, blockmap and the installer digest in `latest.yml`. The
+   installer and metadata are available in the workflow artifact.
+2. Install the candidate at the default per-user location. Check the product
+   metadata and confirm that the Start menu and desktop shortcuts both open
+   the first-run account setup.
+3. Upgrade [Meridian v1.33.0](https://github.com/Ayaan-M-Khan/RunFex/releases/tag/v1.33.0)
+   at the default and a custom legacy location. Seed a sign-in session, a
+   setting and a saved conversation. Confirm the installer relaunches RunFex,
+   the data stays in `%APPDATA%\Meridian`, and each RunFex shortcut opens the
+   same signed-in installation.
+4. Run `node scripts/verify-published-update.mjs` to exercise the RunFex updater
+   against the latest public release. It verifies the canonical download URL,
+   installer name, size and SHA-256 using an isolated database and download
+   directory. This check does not start the downloaded installer.
+
+## Interactive check
+
+1. In the disposable VM, pin Meridian v1.33.0 to the taskbar. Run the fresh
+   install on a clean snapshot and the in-place upgrade on the pinned snapshot
+   using the [published RunFex installer](https://github.com/Ayaan-M-Khan/RunFex/releases/latest).
+2. Open RunFex from the existing pin and check that its window groups under
+   that pin. Confirm the displayed name and icon and verify a Windows
+   notification from RunFex. Record the Windows version and any legacy label.
+3. On a RunFex version older than the latest published version, use
+   **Settings → Updates** to download and install the release. Check that the
+   app restarts in place and the test sign-in, setting and conversation survive.
+
+See the [compatibility and cutover notes](runfex-compatibility.md) for the
+one-time manual upgrade from Meridian and the identifiers that remain in use.

@@ -21,8 +21,7 @@ function Install-Checked([string]$File, [string]$Arguments, [switch]$LearnDefaul
   if ($p.ExitCode -ne 0) { throw "Installer failed ($($p.ExitCode)): $File" }
   $registered = Get-ItemPropertyValue -LiteralPath $key -Name InstallLocation
   if ($LearnDefault) {
-    # First legacy install used the default. Take the path from the existing
-    # installer registration, never from the new product name or hardcoded folder.
+    # Take the default install path from the installer registration.
     $prefix = [IO.Path]::GetFullPath($env:LOCALAPPDATA) + [IO.Path]::DirectorySeparatorChar
     if (!([IO.Path]::GetFullPath($registered).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase))) {
       throw "Default per-user install escaped LOCALAPPDATA: $registered"
@@ -51,11 +50,9 @@ function Stop-FixtureApp {
     Stop-Process -Force -PassThru | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
 }
 try {
+  $headers = @{}
   if ($Scenario -eq 'fresh') {
-    Install-Checked $candidate "/S /D=$install"
-    $start = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\RunFex.lnk'
-    Start-Process -FilePath $start -WindowStyle Hidden | Out-Null
-    if (!(Wait-App $version).setupRequired) { throw 'Fresh install did not ask for an account.' }
+    Install-Checked $candidate '/S' -LearnDefault
   } else {
     $legacy = Join-Path $root 'Meridian-Setup-1.33.0.exe'
     Invoke-WebRequest 'https://github.com/Ayaan-M-Khan/Meridian/releases/download/v1.33.0/Meridian-Setup-1.33.0.exe' -OutFile $legacy
@@ -126,11 +123,24 @@ db.close();
     $link = Join-Path $location 'RunFex.lnk'
     if (!(Test-Path -LiteralPath $link) -or $wsh.CreateShortcut($link).TargetPath -ne $exe) { throw "Invalid RunFex shortcut: $link" }
     $old = Join-Path $location 'Meridian.lnk'
-    if (Test-Path -LiteralPath $old) {
-      Write-Host ("Legacy shortcut retained beside RunFex: " + $wsh.CreateShortcut($old).TargetPath)
+    if ((Test-Path -LiteralPath $old) -and $wsh.CreateShortcut($old).TargetPath -ne $exe) {
+      throw "Legacy shortcut targets a different installation: $old"
     }
+    Stop-FixtureApp
+    Start-Process -FilePath $link -WindowStyle Hidden | Out-Null
+    $status = Wait-App $version $headers
+    if ($Scenario -eq 'fresh') {
+      if (!$status.setupRequired) { throw "First-run setup was missing after launching $link" }
+    } elseif ($status.user.username -ne 'runfex-ci-fixture') {
+      throw "The existing login session did not survive launching $link"
+    }
+    Write-Host "Verified RunFex launch and account state from $link"
   }
-  Write-Host "RunFex $Scenario install, live endpoint, executable metadata and shortcut targets passed."
+  if ($Scenario -eq 'fresh') {
+    node scripts/verify-published-update.mjs
+    if ($LASTEXITCODE -ne 0) { throw 'The RunFex updater could not verify the published download.' }
+  }
+  Write-Host "RunFex $Scenario install, live endpoint, executable metadata and shortcut launches passed."
 } finally {
   Stop-FixtureApp
 }
