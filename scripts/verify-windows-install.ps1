@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][ValidateSet('fresh','upgrade','upgrade-default')][string]$Scenario)
+param([Parameter(Mandatory)][ValidateSet('fresh','upgrade','upgrade-default','public-update')][string]$Scenario)
 $ErrorActionPreference = 'Stop'
 # This script intentionally exercises the production installer identity. Never run it on a host install.
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
@@ -54,15 +54,21 @@ try {
   if ($Scenario -eq 'fresh') {
     Install-Checked $candidate '/S' -LearnDefault
   } else {
-    $legacy = Join-Path $root 'Meridian-Setup-1.33.0.exe'
-    Invoke-WebRequest 'https://github.com/Ayaan-M-Khan/Meridian/releases/download/v1.33.0/Meridian-Setup-1.33.0.exe' -OutFile $legacy
-    if ((Get-FileHash $legacy -Algorithm SHA256).Hash -ne 'c855ad6e595431fea0c9b2a58cde680ecdc34b8bf875757b2ecf307d11432f5d') {
-      throw 'Legacy installer hash does not match the recorded GitHub release.'
-    }
-    if ($Scenario -eq 'upgrade-default') {
-      Install-Checked $legacy '/S' -LearnDefault
+    if ($Scenario -eq 'public-update') {
+      $fixtureInstaller = (Resolve-Path 'dist-update-fixture/RunFex-Setup-1.33.0.exe').Path
+      Install-Checked $fixtureInstaller '/S' -LearnDefault
+      if ((Get-Item -LiteralPath $exe).VersionInfo.ProductName -cne 'RunFex') { throw 'The update fixture must be RunFex.' }
     } else {
-      Install-Checked $legacy "/S /D=$install"
+      $legacy = Join-Path $root 'Meridian-Setup-1.33.0.exe'
+      Invoke-WebRequest 'https://github.com/Ayaan-M-Khan/Meridian/releases/download/v1.33.0/Meridian-Setup-1.33.0.exe' -OutFile $legacy
+      if ((Get-FileHash $legacy -Algorithm SHA256).Hash -ne 'c855ad6e595431fea0c9b2a58cde680ecdc34b8bf875757b2ecf307d11432f5d') {
+        throw 'Legacy installer hash does not match the recorded GitHub release.'
+      }
+      if ($Scenario -eq 'upgrade-default') {
+        Install-Checked $legacy '/S' -LearnDefault
+      } else {
+        Install-Checked $legacy "/S /D=$install"
+      }
     }
     Start-Process -FilePath $exe -ArgumentList '--hidden' -WindowStyle Hidden | Out-Null
     if (!(Wait-App '1.33.0').setupRequired) { throw 'Legacy fixture unexpectedly has an account.' }
@@ -91,9 +97,20 @@ db.close();
     $token = [guid]::NewGuid().ToString('N')
     node $fixturePath $db $token
     if ($LASTEXITCODE -ne 0) { throw 'Could not seed the disposable legacy profile.' }
-    # Same flags as the desktop updater. Do not start RunFex manually: this tests installer relaunch.
-    Install-Checked $candidate '/S --updated --force-run'
-    $headers = @{ Cookie = "acc_session=$token" }
+    $headers = @{ Cookie = "acc_session=$token"; 'X-Acc-Request' = '1' }
+    if ($Scenario -eq 'public-update') {
+      Start-Process -FilePath $exe -ArgumentList '--hidden' -WindowStyle Hidden | Out-Null
+      $null = Wait-App '1.33.0' $headers
+      $update = Invoke-RestMethod 'http://127.0.0.1:4317/api/update/check' -Method Post -Headers $headers -TimeoutSec 40
+      if (!$update.available -or !$update.can_install) { throw 'The installed RunFex fixture could not find a verified public update.' }
+      $started = Invoke-RestMethod 'http://127.0.0.1:4317/api/update/install' -Method Post -Headers $headers -TimeoutSec 180
+      if (!$started.ok -or $started.version -ne $update.latest) { throw 'RunFex did not confirm that Setup started.' }
+      $version = $started.version
+      Write-Host "RunFex confirmed Setup launch for $version; waiting for automatic relaunch."
+    } else {
+      # The installer must relaunch without a separate manual app start.
+      Install-Checked $candidate '/S --updated --force-run'
+    }
     $user = (Wait-App $version $headers).user
     if ($user.username -ne 'runfex-ci-fixture') { throw 'The existing login session did not survive.' }
     $state = Invoke-RestMethod 'http://127.0.0.1:4317/api/state' -Headers $headers

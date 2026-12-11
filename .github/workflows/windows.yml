@@ -38,6 +38,25 @@ jobs:
             dist/RunFex-Setup-*.exe.blockmap
             dist/latest.yml
           if-no-files-found: error
+      - name: Build an older RunFex fixture for in-app update verification
+        shell: pwsh
+        run: |
+          $package = (Resolve-Path 'package.json').Path
+          $original = Get-Content -LiteralPath $package -Raw
+          try {
+            npm pkg set version=1.33.0
+            if ($LASTEXITCODE -ne 0) { throw 'Could not configure the RunFex fixture version.' }
+            npm run dist -- --publish never --config.directories.output=dist-update-fixture
+            if ($LASTEXITCODE -ne 0) { throw 'Could not build the RunFex update fixture.' }
+          } finally {
+            Set-Content -LiteralPath $package -Value $original -NoNewline -Encoding utf8
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RunFex-update-fixture
+          path: dist-update-fixture/RunFex-Setup-1.33.0.exe
+          retention-days: 1
+          if-no-files-found: error
   install:
     needs: package
     runs-on: windows-latest
@@ -45,7 +64,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [fresh, upgrade, upgrade-default]
+        scenario: [fresh, upgrade, upgrade-default, public-update]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -55,6 +74,11 @@ jobs:
         with:
           name: RunFex-Windows-x64-check
           path: dist
+      - uses: actions/download-artifact@v4
+        if: matrix.scenario == 'public-update'
+        with:
+          name: RunFex-update-fixture
+          path: dist-update-fixture
       - name: Smoke-test the packaged app
         shell: pwsh
         run: ./scripts/verify-windows-install.ps1 -Scenario ${{ matrix.scenario }}
