@@ -107,7 +107,7 @@ jobs:
 
           RunFex checks that Setup starts and stays running through the initial handoff. If Setup fails or exits immediately, RunFex stays open and explains how to retry. Downloads are staged separately and verified by size and SHA-256 before launching.
 
-          Use **Settings  Updates** from RunFex v1.33.1. From Meridian v1.33.0, download the RunFex installer below and run it over the existing installation. The tested upgrades preserved sign-in, settings, and saved conversations.
+          Use **Settings > Updates** from RunFex v1.33.1. From Meridian v1.33.0, download the RunFex installer below and run it over the existing installation. The tested upgrades preserved sign-in, settings, and saved conversations.
 
           The Windows installer is unsigned.
           NOTES
