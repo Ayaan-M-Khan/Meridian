@@ -58,3 +58,29 @@ jobs:
       - name: Smoke-test the packaged app
         shell: pwsh
         run: ./scripts/verify-windows-install.ps1 -Scenario ${{ matrix.scenario }}
+  public-update:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Build an older RunFex fixture for in-app update verification
+        shell: pwsh
+        run: |
+          $package = (Resolve-Path 'package.json').Path
+          $original = Get-Content -LiteralPath $package -Raw
+          try {
+            npm pkg set version=1.33.0
+            if ($LASTEXITCODE -ne 0) { throw 'Could not configure the RunFex fixture version.' }
+            npm run dist -- --publish never --config.directories.output=dist-update-fixture
+            if ($LASTEXITCODE -ne 0) { throw 'Could not build the RunFex update fixture.' }
+          } finally {
+            Set-Content -LiteralPath $package -Value $original -NoNewline -Encoding utf8
+          }
+      - name: Update the installed RunFex fixture to the public release
+        shell: pwsh
+        run: ./scripts/verify-windows-install.ps1 -Scenario public-update

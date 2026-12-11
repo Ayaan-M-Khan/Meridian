@@ -728,7 +728,7 @@ test('a finished task can be deleted with its result and changes; running work a
 });
 
 test('updates: versions compare by number, a newer release is offered once, and installs only from this project', async () => {
-  const { compareVersions, checkForUpdate, updateView, installUpdate, downloadInstaller, DOWNLOAD_PREFIX } = await import('../server/updates.js');
+  const { compareVersions, checkForUpdate, updateView, installUpdate, downloadInstaller, verifyInstaller, DOWNLOAD_PREFIX } = await import('../server/updates.js');
   const { setRaw } = await import('../server/db.js');
   assert.equal(compareVersions('0.10.0', '0.9.9'), 1);
   assert.equal(compareVersions('v0.7.0', '0.7.0'), 0);
@@ -774,6 +774,24 @@ test('updates: versions compare by number, a newer release is offered once, and 
     const asset = { name: good.name, url: good.browser_download_url, tag: 'v9.0.0', via: 'web', size: installer.length, sha256: sha };
     const file = await downloadInstaller(asset, { dir, fetchImpl: async () => new Response(installer) });
     assert.equal(fs.readFileSync(file, 'utf8'), 'pretend installer');
+    await assert.rejects(downloadInstaller({ ...asset, sha256: null }, { dir }), /checksum/);
+    await assert.rejects(downloadInstaller({ ...asset, size: null }, { dir }), /size/);
+    await assert.rejects(downloadInstaller({ ...asset, url: asset.url.replace('v9.0.0', 'v8.0.0') }, { dir }), /RunFex’s releases/);
+    const alternate = await downloadInstaller(asset, { dir, fetchImpl: async (url, options) => {
+      assert.equal(options.redirect, 'manual');
+      if (url === asset.url) return Response.redirect('https://release-assets.githubusercontent.com/update', 302);
+      assert.equal(url, 'https://release-assets.githubusercontent.com/update');
+      return new Response(installer);
+    } });
+    assert.notEqual(path.dirname(file), path.dirname(alternate), 'attempts have independent staging directories');
+    const observed = [];
+    await assert.rejects(downloadInstaller(asset, { dir, fetchImpl: async (url) => {
+      observed.push(url);
+      return Response.redirect('https://example.com/update', 302);
+    } }), /unexpected address/);
+    assert.deepEqual(observed, [asset.url]);
+    fs.writeFileSync(alternate, Buffer.alloc(installer.length));
+    await assert.rejects(verifyInstaller(alternate, asset), /didn’t match the release/);
     await assert.rejects(downloadInstaller(asset, { dir, fetchImpl: async () => new Response('tampered!!!!!!!!!') }), /didn’t match the release/);
     await assert.rejects(downloadInstaller({ ...asset, url: 'https://example.com/x.exe' }, { dir }), /isn’t from RunFex’s releases/);
     const viaGh = await downloadInstaller({ ...asset, via: 'gh' }, { dir, gh: async (args) => {
@@ -785,13 +803,22 @@ test('updates: versions compare by number, a newer release is offered once, and 
 
     await checkForUpdate({ force: true, current: '0.8.0', fetchImpl: publicRelease('v9.0.0', [good]), gh: noGh });
     const ran = [];
-    globalThis.accInstallUpdate = async (f) => ran.push(f);
+    const download = (a) => downloadInstaller(a, { dir, fetchImpl: async () => new Response(installer) });
+    let failedFile;
+    globalThis.accInstallUpdate = async (file) => {
+      failedFile = file;
+      throw new Error('Windows could not start RunFex Setup');
+    };
     assert.equal(updateView('0.8.0').can_install, true);
     await assert.rejects(installUpdate({ busy: 2 }), /2 tasks are still running/);
-    const r = await installUpdate({ download: async (a) => {
-      assert.equal(a.via, 'web');
-      return downloadInstaller(a, { dir, fetchImpl: async () => new Response(installer) });
-    } });
+    await assert.rejects(installUpdate({ download }), /Windows could not start RunFex Setup/);
+    assert.equal(updateView('0.8.0').installing, false);
+    assert.equal(fs.existsSync(path.dirname(failedFile)), false, 'failed attempts clean up their staging directories');
+    globalThis.accInstallUpdate = async (file, metadata) => {
+      assert.deepEqual(metadata, asset);
+      ran.push(file);
+    };
+    const r = await installUpdate({ download });
     assert.equal(r.version, '9.0.0');
     assert.equal(ran.length, 1);
     assert.equal(path.basename(ran[0]), good.name);
@@ -848,7 +875,10 @@ test('a follow-up continues a finished task: same kind of run, and it sees the e
 test('updates: release links under the repository’s old name are still trusted, and nothing else is', async () => {
   const { checkForUpdate, updateView } = await import('../server/updates.js');
   const { setRaw } = await import('../server/db.js');
-  const rel = (url, digest = `sha256:${'a'.repeat(64)}`) => async () => new Response(JSON.stringify({ tag_name: 'v9.1.0', html_url: 'https://github.com/Ayaan-M-Khan/ai-command-center/releases/tag/v9.1.0', assets: [{ name: 'Meridian-Setup-9.1.0.exe', browser_download_url: url, size: 10, digest }] }), { status: 200 });
+  const rel = (url, digest = `sha256:${'a'.repeat(64)}`) => async () => new Response(JSON.stringify({
+    tag_name: 'v9.1.0', html_url: 'https://github.com/Ayaan-M-Khan/ai-command-center/releases/tag/v9.1.0',
+    assets: [{ name: url.split('/').at(-1), browser_download_url: url, size: 10, digest }],
+  }), { status: 200 });
   globalThis.accInstallUpdate = async () => {};
   try {
     await checkForUpdate({ force: true, current: '1.0.0', fetchImpl: rel('https://github.com/Ayaan-M-Khan/ai-command-center/releases/download/v9.1.0/Meridian-Setup-9.1.0.exe'), gh: async () => null });
@@ -857,14 +887,14 @@ test('updates: release links under the repository’s old name are still trusted
     await checkForUpdate({ force: true, current: '1.0.0', fetchImpl: rel('https://github.com/Ayaan-M-Khan/Meridian/releases/download/v9.1.0/Meridian-Setup-9.1.0.exe'), gh: async () => null });
     assert.equal(updateView('1.0.0').can_install, true, 'the new name');
     await checkForUpdate({ force: true, current: '1.0.0', fetchImpl: rel('https://github.com/Ayaan-M-Khan/RunFex/releases/download/v9.1.0/RunFex-Setup-9.1.0.exe'), gh: async () => null });
-    assert.equal(updateView('1.0.0').can_install, true, 'the cutover slug works before and after a redirect');
+    assert.equal(updateView('1.0.0').can_install, true, 'the cutover slug is trusted');
+    await checkForUpdate({ force: true, current: '1.0.0', fetchImpl: rel('https://github.com/Ayaan-M-Khan/RunFex/releases/download/v9.1.0/RunFex-Setup-9.1.0.exe', null), gh: async () => null });
+    assert.equal(updateView('1.0.0').can_install, false, 'a release with no digest stays manual');
+    assert.equal(updateView('1.0.0').available, true, 'the release page remains available');
     await checkForUpdate({ force: true, current: '1.0.0', fetchImpl: rel('https://github.com/someone-else/Meridian/releases/download/v9.1.0/Meridian-Setup-9.1.0.exe'), gh: async () => null });
     assert.equal(updateView('1.0.0').can_install, false, 'another repository is never trusted');
     await checkForUpdate({ force: true, current: '1.0.0', fetchImpl: rel('https://github.com/Ayaan-M-Khan/RunFex2/releases/download/v9.1.0/RunFex-Setup-9.1.0.exe'), gh: async () => null });
     assert.equal(updateView('1.0.0').can_install, false, 'a similarly named repository is not an alias');
-    await checkForUpdate({ force: true, current: '1.0.0', fetchImpl: rel('https://github.com/Ayaan-M-Khan/RunFex/releases/download/v9.1.0/RunFex-Setup-9.1.0.exe', null), gh: async () => null });
-    assert.equal(updateView('1.0.0').can_install, false, 'an installer without a published SHA-256 digest is never one-click');
-    assert.equal(updateView('1.0.0').available, true, 'the release page is still offered');
   } finally {
     delete globalThis.accInstallUpdate;
     setRaw('update_check', undefined);

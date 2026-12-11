@@ -386,32 +386,21 @@ if (handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
       if (err) throw new Error(err);
     };
 
-    /**
-     * Runs an installer the server downloaded and checked against the release (server/updates.js), then quits. The
-     * installer replaces the app in place, keeps your data, and opens the app again when it's done.
-     */
-    const { UPDATE_DIR } = await import('../server/updates.js');
-    globalThis.accInstallUpdate = async (file) => {
-      if (!app.isPackaged) throw new Error('Updates install only in the installed app, not when running from source.');
-      const resolved = path.resolve(String(file));
-      if (path.dirname(resolved) !== path.resolve(UPDATE_DIR) || !/\.exe$/i.test(resolved) || !fs.existsSync(resolved)) throw new Error('The downloaded installer is missing. Try again.');
-      // Anything changed since the last cloud copy goes up before the installer takes over (at most 10 seconds).
-      await backUpBeforeExit({ ms: 10_000 });
-      exitBackupDone = true;
-      // Quit only once Windows has started the installer. If it can't start (blocked, removed), the app stays open,
-      // Settings shows why, and the update can be tried again (electron/launch.js).
-      try {
-        await startInstaller(resolved, { spawnImpl: spawn });
-      } catch (err) {
-        exitBackupDone = false;
-        throw err;
-      }
-      // Give the page time to show that the app is restarting, then get out of the installer's way.
-      setTimeout(() => {
-        quitting = true;
-        app.quit();
-      }, 1500);
-    };
+    // Only a registered Windows installation using its normal profile can replace the installed app.
+    if (mayManageInstalledWindowsIntegration()) {
+      const { verifyInstaller } = await import('../server/updates.js');
+      globalThis.accInstallUpdate = async (file, asset) => {
+        await backUpBeforeExit({ ms: 10_000 });
+        await verifyInstaller(file, asset);
+        await startInstaller(file, { spawnImpl: spawn });
+        exitBackupDone = true;
+        // Let the update request return while Setup waits for RunFex to exit.
+        setTimeout(() => {
+          quitting = true;
+          app.quit();
+        }, 150);
+      };
+    }
 
     // Links to other sites open in the default browser, never inside the app window.
     win.webContents.setWindowOpenHandler(({ url }) => {

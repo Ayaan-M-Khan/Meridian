@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { db, getRaw, setRaw, notify } from './db.js';
 import { resolveCli, runCli } from './local/cli.js';
 import { APP_VERSION } from './version.js';
@@ -23,9 +24,27 @@ const RELEASES_API = `https://api.github.com/repos/${REPO}/releases/latest`;
 /** Installers are only ever downloaded from this project's own releases. */
 export const DOWNLOAD_PREFIX = `https://github.com/${REPO}/releases/download/`;
 const fromThisProject = (url, kind = 'releases/download/') => REPO_NAMES.some((r) => String(url ?? '').toLowerCase().startsWith(`https://github.com/${r}/${kind}`.toLowerCase()));
-export const UPDATE_DIR = path.join(os.tmpdir(), 'meridian-update');
+const UPDATE_DIR = path.join(os.tmpdir(), 'runfex-updates');
+const STAGING_PREFIX = 'runfex-setup-';
+const ASSET_HOSTS = new Set(['release-assets.githubusercontent.com', 'objects.githubusercontent.com', 'github-releases.githubusercontent.com']);
 const CHECK_EVERY_MS = 6 * 3_600_000;
 const DOWNLOAD_TIMEOUT_MS = 15 * 60_000;
+const STALE_STAGE_MS = 24 * 3_600_000;
+
+function isReleaseAssetUrl(url, { tag, name }) {
+  return typeof url === 'string' && REPO_NAMES.some((repo) =>
+    url.toLowerCase() === `https://github.com/${repo}/releases/download/${tag}/${name}`.toLowerCase());
+}
+
+function isInstallerAsset(asset) {
+  return Boolean(asset && /^[\w.-]*setup[\w.-]*\.exe$/i.test(asset.name ?? '')
+    && /^[\w-][\w.-]*$/.test(asset.tag ?? '') && ['web', 'gh'].includes(asset.via)
+    && isReleaseAssetUrl(asset.url, asset));
+}
+
+function hasIntegrityMetadata(asset) {
+  return Number.isSafeInteger(asset?.size) && asset.size > 0 && /^[a-f0-9]{64}$/.test(asset.sha256 ?? '');
+}
 
 /** Compares two versions like 0.7.0 and v0.10.1, number by number. Returns -1, 0 or 1. */
 export function compareVersions(a, b) {
@@ -49,6 +68,7 @@ async function runGh(args, timeoutMs = 20_000) {
 async function latestRelease(fetchImpl, gh) {
   const res = await fetchImpl(RELEASES_API, {
     headers: { accept: 'application/vnd.github+json', 'user-agent': 'RunFex-updater' },
+    redirect: 'error',
     signal: AbortSignal.timeout(15_000),
   });
   if (res.ok) return { release: await res.json(), via: 'web' };
@@ -97,10 +117,10 @@ export function checkForUpdate({ force = false, fetchImpl = fetch, gh = runGh, c
     try {
       const { release: r, via } = await latestRelease(fetchImpl, gh);
       const tag = String(r.tag_name ?? '');
-      // One-click install only for an installer GitHub lists a SHA-256 digest for, so the download is always checked
-      // before it runs. Without one, Settings links to the release page instead.
-      const asset = (r.assets ?? []).find((a) => /^[\w.-]*setup[\w.-]*\.exe$/i.test(a.name ?? '') && fromThisProject(a.browser_download_url)
-        && /^sha256:[0-9a-f]{64}$/i.test(a.digest ?? ''));
+      const asset = (r.assets ?? []).map((a) => ({
+        name: a.name, url: a.browser_download_url, tag, via, size: a.size ?? null,
+        sha256: typeof a.digest === 'string' && /^sha256:[a-f0-9]{64}$/i.test(a.digest) ? a.digest.slice(7).toLowerCase() : null,
+      })).find((a) => isInstallerAsset(a) && hasIntegrityMetadata(a));
       out = {
         checked_at: nowIso(),
         latest: tag.replace(/^v/i, '') || null,
@@ -109,9 +129,7 @@ export function checkForUpdate({ force = false, fetchImpl = fetch, gh = runGh, c
         notes: typeof r.body === 'string' ? r.body.slice(0, 6000) : null,
         published_at: r.published_at ?? null,
         via,
-        asset: asset && /^[\w.-]+$/.test(tag)
-          ? { name: asset.name, url: asset.browser_download_url, tag, via, size: asset.size ?? null, sha256: asset.digest.slice(7).toLowerCase() }
-          : null,
+        asset: asset ?? null,
         error: null,
       };
     } catch (err) {
@@ -159,38 +177,79 @@ export function updateView(current = APP_VERSION) {
     published_at: c?.published_at ?? null,
     checked_at: c?.checked_at ?? null,
     error: c?.error ?? null,
-    can_install: available && Boolean(c?.asset) && typeof globalThis.accInstallUpdate === 'function',
+    can_install: available && isInstallerAsset(c?.asset) && hasIntegrityMetadata(c.asset) && typeof globalThis.accInstallUpdate === 'function',
     installing,
   };
 }
 
-/**
- * Downloads the installer into a fresh folder and checks it against the release (size, and checksum when GitHub
- * lists one). Returns the file's path. Nothing is run here.
- */
-export async function downloadInstaller(a, { fetchImpl = fetch, gh = runGh, dir = UPDATE_DIR } = {}) {
-  if (!fromThisProject(a?.url) || !/^[\w.-]+$/.test(a.name ?? '') || !/^[\w.-]+$/.test(a.tag ?? '')) throw new Error('That download isn’t from RunFex’s releases.');
-  await fs.promises.rm(dir, { recursive: true, force: true });
+async function fetchReleaseAsset(asset, fetchImpl) {
+  const signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
+  let url = new URL(asset.url);
+  for (let hop = 0; hop <= 5; hop++) {
+    const response = await fetchImpl(url.href, { redirect: 'manual', signal });
+    if (![301, 302, 303, 307, 308].includes(response.status)) return response;
+    await response.body?.cancel();
+    const location = response.headers.get('location');
+    if (!location || hop === 5) throw new Error('GitHub did not return a usable installer download.');
+    url = new URL(location, url);
+    const isAssetHost = url.protocol === 'https:' && !url.port && !url.username && !url.password && ASSET_HOSTS.has(url.hostname);
+    if (!isReleaseAssetUrl(url.href, asset) && !isAssetHost) throw new Error('GitHub redirected the installer download to an unexpected address.');
+  }
+}
+
+/** Check the staged file again after any delay before launching the installer. */
+export async function verifyInstaller(file, asset) {
+  if (!hasIntegrityMetadata(asset)) throw new Error('This release lists no checksum or size for its installer. Use the release page.');
+  const info = await fs.promises.lstat(file).catch(() => null);
+  if (!info?.isFile() || info.size !== asset.size) throw new Error('The download was missing or incomplete. Try again.');
+  const hash = crypto.createHash('sha256');
+  for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
+  if (hash.digest('hex') !== asset.sha256) throw new Error('The download didn’t match the release, so it wasn’t installed. Try again.');
+}
+
+async function pruneStaging(root) {
+  const entries = await fs.promises.readdir(root, { withFileTypes: true });
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !/^runfex-setup-[a-z0-9]{6}$/i.test(entry.name)) continue;
+    const stage = path.join(root, entry.name);
+    const info = await fs.promises.lstat(stage).catch(() => null);
+    if (info?.isDirectory() && Date.now() - info.mtimeMs > STALE_STAGE_MS) {
+      await fs.promises.rm(stage, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+}
+
+/** Downloads to a directory owned by this attempt and verifies the published size and SHA-256. */
+export async function downloadInstaller(asset, { fetchImpl = fetch, gh = runGh, dir = UPDATE_DIR } = {}) {
+  if (!isInstallerAsset(asset)) throw new Error('That download isn’t from RunFex’s releases.');
+  if (!hasIntegrityMetadata(asset)) throw new Error('This release lists no checksum or size for its installer. Use the release page.');
   await fs.promises.mkdir(dir, { recursive: true });
-  const file = path.join(dir, a.name);
-  if (a.via === 'gh') {
-    const r = await gh(['release', 'download', a.tag, '--repo', REPO, '--pattern', a.name, '--dir', dir, '--clobber'], DOWNLOAD_TIMEOUT_MS);
-    if (r?.code !== 0) throw new Error('The GitHub CLI couldn’t download the update. Check that it’s still signed in (“gh auth status”) and try again.');
-  } else {
-    const res = await fetchImpl(a.url, { redirect: 'follow', signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
-    if (!res.ok) throw new Error(`The download failed (${res.status}). Try again.`);
-    await fs.promises.writeFile(file, Buffer.from(await res.arrayBuffer()));
-  }
-  let buf;
+  if (!(await fs.promises.lstat(dir)).isDirectory()) throw new Error('The RunFex update folder is unavailable.');
+  await pruneStaging(dir);
+  const stage = await fs.promises.mkdtemp(path.join(dir, STAGING_PREFIX));
+  const file = path.join(stage, asset.name);
   try {
-    buf = await fs.promises.readFile(file);
-  } catch {
-    throw new Error('The download didn’t arrive. Try again.');
+    if (asset.via === 'gh') {
+      const result = await gh(['release', 'download', asset.tag, '--repo', REPO, '--pattern', asset.name, '--dir', stage], DOWNLOAD_TIMEOUT_MS);
+      if (result?.code !== 0) throw new Error('The GitHub CLI couldn’t download the update. Check that it’s still signed in (“gh auth status”) and try again.');
+    } else {
+      const response = await fetchReleaseAsset(asset, fetchImpl);
+      if (!response.ok || !response.body) throw new Error(`The download failed (${response.status}). Try again.`);
+      await pipeline(response.body, async function* (source) {
+        let written = 0;
+        for await (const chunk of source) {
+          written += chunk.length;
+          if (written > asset.size) throw new Error('The download exceeds the published size. Try again.');
+          yield chunk;
+        }
+      }, fs.createWriteStream(file, { flags: 'wx' }));
+    }
+    await verifyInstaller(file, asset);
+    return file;
+  } catch (err) {
+    await fs.promises.rm(stage, { recursive: true, force: true }).catch(() => {});
+    throw err;
   }
-  if (!/^[0-9a-f]{64}$/.test(a.sha256 ?? '')) throw new Error('This release lists no checksum for its installer, so it can’t be installed from here. Use the release page.');
-  if (a.size && buf.length !== a.size) throw new Error('The download was incomplete. Try again.');
-  if (crypto.createHash('sha256').update(buf).digest('hex') !== a.sha256) throw new Error('The download didn’t match the release, so it wasn’t installed. Try again.');
-  return file;
 }
 
 /** Downloads, checks and runs the new installer (desktop app only). The app closes, updates and opens again. */
@@ -198,15 +257,20 @@ export async function installUpdate({ busy = 0, download = downloadInstaller } =
   const c = getRaw('update_check');
   if (typeof globalThis.accInstallUpdate !== 'function') throw new HttpError(501, 'Updates install from the desktop app. Download the new version from the release page.');
   if (!c?.latest || compareVersions(c.latest, APP_VERSION) <= 0) throw new HttpError(400, 'You already have the newest version.');
-  if (!c.asset) throw new HttpError(400, 'This release has no installer to download. Use the release page.');
+  if (!isInstallerAsset(c.asset) || !hasIntegrityMetadata(c.asset)) throw new HttpError(400, 'This release has no verifiable Windows installer. Use the release page.');
   if (busy > 0) throw new HttpError(409, `${busy} task${busy === 1 ? ' is' : 's are'} still running. Install the update when ${busy === 1 ? 'it finishes' : 'they finish'}, or cancel ${busy === 1 ? 'it' : 'them'} first.`);
   if (installing) throw new HttpError(409, 'The update is already downloading.');
   installing = true;
+  let file;
   try {
-    const file = await download(c.asset);
-    await globalThis.accInstallUpdate(file);
+    file = await download(c.asset);
+    await globalThis.accInstallUpdate(file, c.asset);
     return { ok: true, version: c.latest };
   } catch (err) {
+    if (file) {
+      await fs.promises.unlink(file).catch(() => {});
+      await fs.promises.rmdir(path.dirname(file)).catch(() => {});
+    }
     installing = false;
     throw err instanceof HttpError ? err : new HttpError(502, err.message);
   }

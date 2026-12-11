@@ -30,6 +30,12 @@ pull requests and on pushes to `main`.
    installer name, size and SHA-256 using an isolated database and download
    directory. This check does not start the downloaded installer.
 
+6. The `public-update` scenario builds a lower-version RunFex fixture from the
+   candidate code and keeps it on its disposable worker. It uses the same
+   update endpoints as Settings to install the latest public release. The check
+   waits for automatic relaunch and verifies sign-in, settings, a saved
+   conversation, and both Windows shortcuts.
+
 ## Interactive check
 
 1. In the disposable VM, pin Meridian v1.33.0 to the taskbar. Run the fresh
