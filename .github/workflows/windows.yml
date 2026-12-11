@@ -38,6 +38,36 @@ jobs:
             dist/RunFex-Setup-*.exe.blockmap
             dist/latest.yml
           if-no-files-found: error
+  install:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [fresh, upgrade, upgrade-default, upgrade-interrupted]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: RunFex-Windows-x64-check
+          path: dist
+      - name: Smoke-test the packaged app
+        shell: pwsh
+        run: ./scripts/verify-windows-install.ps1 -Scenario ${{ matrix.scenario }}
+  public-update:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
       - name: Build an older RunFex fixture for in-app update verification
         shell: pwsh
         run: |
@@ -51,34 +81,6 @@ jobs:
           } finally {
             Set-Content -LiteralPath $package -Value $original -NoNewline -Encoding utf8
           }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: RunFex-update-fixture
-          path: dist-update-fixture/RunFex-Setup-1.33.0.exe
-          retention-days: 1
-          if-no-files-found: error
-  install:
-    needs: package
-    runs-on: windows-latest
-    timeout-minutes: 12
-    strategy:
-      fail-fast: false
-      matrix:
-        scenario: [fresh, upgrade, upgrade-default, upgrade-interrupted, public-update]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - uses: actions/download-artifact@v4
-        with:
-          name: RunFex-Windows-x64-check
-          path: dist
-      - uses: actions/download-artifact@v4
-        if: matrix.scenario == 'public-update'
-        with:
-          name: RunFex-update-fixture
-          path: dist-update-fixture
-      - name: Smoke-test the packaged app
+      - name: Update the installed RunFex fixture to the public release
         shell: pwsh
-        run: ./scripts/verify-windows-install.ps1 -Scenario ${{ matrix.scenario }}
+        run: ./scripts/verify-windows-install.ps1 -Scenario public-update

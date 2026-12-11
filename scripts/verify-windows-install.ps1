@@ -14,7 +14,9 @@ $install = Join-Path $root 'AI Command Center'
 $exe = Join-Path $install 'Meridian.exe'
 New-Item -ItemType Directory -Path $root | Out-Null
 $version = (Get-Content 'package.json' -Raw | ConvertFrom-Json).version
-$candidate = (Resolve-Path "dist/RunFex-Setup-$version.exe").Path
+if ($Scenario -ne 'public-update') {
+  $candidate = (Resolve-Path "dist/RunFex-Setup-$version.exe").Path
+}
 function Install-Checked([string]$File, [string]$Arguments, [switch]$LearnDefault) {
   $p = Start-Process -FilePath $File -ArgumentList $Arguments -WindowStyle Hidden -PassThru
   if (!$p.WaitForExit(120000)) { throw "Installer did not exit: $File" }

@@ -31,7 +31,7 @@ pull requests and on pushes to `main`.
    directory. This check does not start the downloaded installer.
 
 6. The `public-update` scenario builds a lower-version RunFex fixture from the
-   candidate code. It installs that fixture on a clean worker and uses the same
+   candidate code and keeps it on its disposable worker. It uses the same
    update endpoints as Settings to install the latest public release. The check
    waits for automatic relaunch and verifies sign-in, settings, a saved
    conversation, and both Windows shortcuts.
