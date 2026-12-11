@@ -16,9 +16,9 @@ import { resolveCli, runCli } from './local/cli.js';
 import { APP_VERSION } from './version.js';
 import { HttpError, nowIso } from './util.js';
 
-export const REPO = 'Ayaan-M-Khan/Meridian';
-// The repository was called ai-command-center before the rename; GitHub redirects that name, and links may still use it.
-const REPO_NAMES = [REPO, 'Ayaan-M-Khan/RunFex', 'Ayaan-M-Khan/ai-command-center'];
+export const REPO = 'Ayaan-M-Khan/RunFex';
+// Keep historical release aliases after the repository rename. Query the current repository by default.
+const REPO_NAMES = [REPO, 'Ayaan-M-Khan/Meridian', 'Ayaan-M-Khan/ai-command-center'];
 const RELEASES_API = `https://api.github.com/repos/${REPO}/releases/latest`;
 /** Installers are only ever downloaded from this project's own releases. */
 export const DOWNLOAD_PREFIX = `https://github.com/${REPO}/releases/download/`;

@@ -736,7 +736,7 @@ test('updates: versions compare by number, a newer release is offered once, and 
 
   const body = (tag, assets) => ({ tag_name: tag, html_url: `https://github.com/Ayaan-M-Khan/ai-command-center/releases/tag/${tag}`, body: '## New\n- Things', assets });
   const publicRelease = (tag, assets) => async (url, opts) => {
-    assert.match(url, /^https:\/\/api\.github\.com\/repos\/Ayaan-M-Khan\/Meridian\/releases\/latest$/);
+    assert.match(url, /^https:\/\/api\.github\.com\/repos\/Ayaan-M-Khan\/RunFex\/releases\/latest$/);
     assert.equal(opts.headers['user-agent'], 'RunFex-updater', 'a generic client name, nothing about the person');
     return new Response(JSON.stringify(body(tag, assets)), { status: 200 });
   };
@@ -762,7 +762,7 @@ test('updates: versions compare by number, a newer release is offered once, and 
       return { code: 0, stdout: JSON.stringify(body('v9.0.0', [good])), stderr: '' };
     };
     await checkForUpdate({ force: true, current: '0.8.0', fetchImpl: notFound, gh });
-    assert.deepEqual(ghCalls[0], ['api', 'repos/Ayaan-M-Khan/Meridian/releases/latest']);
+    assert.deepEqual(ghCalls[0], ['api', 'repos/Ayaan-M-Khan/RunFex/releases/latest']);
     assert.equal(alerts(), 1, 'one alert per version');
     assert.equal(updateView('0.8.0').can_install, false, 'only the desktop app installs');
     await assert.rejects(installUpdate(), /desktop app/);
@@ -777,7 +777,7 @@ test('updates: versions compare by number, a newer release is offered once, and 
     await assert.rejects(downloadInstaller(asset, { dir, fetchImpl: async () => new Response('tampered!!!!!!!!!') }), /didn’t match the release/);
     await assert.rejects(downloadInstaller({ ...asset, url: 'https://example.com/x.exe' }, { dir }), /isn’t from RunFex’s releases/);
     const viaGh = await downloadInstaller({ ...asset, via: 'gh' }, { dir, gh: async (args) => {
-      assert.deepEqual(args.slice(0, 5), ['release', 'download', 'v9.0.0', '--repo', 'Ayaan-M-Khan/Meridian']);
+      assert.deepEqual(args.slice(0, 5), ['release', 'download', 'v9.0.0', '--repo', 'Ayaan-M-Khan/RunFex']);
       fs.writeFileSync(path.join(args[args.indexOf('--dir') + 1], good.name), installer);
       return { code: 0, stdout: '', stderr: '' };
     } });

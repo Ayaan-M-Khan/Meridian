@@ -42,7 +42,7 @@ One dashboard for your AI tools: what's running, what's next, what you've spent,
 
 **Contents:** [Install](#desktop-app-windows) · [Connect your AI tools](#connect-your-ai-tools-no-api-key) · [The assistant](#the-assistant) · [Smart routing](#smart-routing) · [AI team and Ask all](#several-ais-at-once) · [What a task changed](#what-a-task-changed) · [Automations](#automations) · [Projects](#projects) · [The map](#the-map) · [Statistics](#statistics) · [Cloud Runner and cloud sync](#cloud-runner-your-app-in-google-ai-studio) · [Sign-in & security](#sign-in--security) · [Privacy & data](#privacy--data) · [Security notes](#security-notes) · [For developers](#run-it-as-a-server)
 
-> RunFex is the new display name for Meridian. The Windows release candidate keeps the existing installer identity and data location. Existing production release downloads are still branded Meridian.
+> RunFex is the new name for Meridian. The GitHub repository is now **Ayaan-M-Khan/RunFex**. Existing installs keep the same installer identity and data folder. See [upgrading from Meridian](#upgrading-from-meridian).
 
 ## Screenshots
 
@@ -61,6 +61,17 @@ One dashboard for your AI tools: what's running, what's next, what you've spent,
 The candidate builds as `RunFex-Setup-<version>.exe` and creates RunFex Start menu and desktop shortcuts. Existing production downloads are still named `Meridian-Setup-<version>.exe`. Open it like any other app. On first launch, choose a username and password.
 
 The app isn't code-signed yet, so Windows SmartScreen may warn you the first time. Choose **More info → Run anyway**.
+
+### Upgrading from Meridian
+
+Meridian v1.33.0 can still locate the release page, but its built-in updater
+does not accept the download URL under the new GitHub repository name. Once
+a RunFex release is published, close Meridian, download the
+`RunFex-Setup-*.exe` from [GitHub Releases](../../releases/latest), and run it
+over the existing install. Do not uninstall first; the in-place installer is
+designed to keep the existing profile, settings and sessions. Review the
+release notes for the specific file and checksum. Until a RunFex installer is
+listed on Releases, the draft PR and CI artifacts are not production updates.
 
 The desktop app keeps its data in `%APPDATA%\Meridian\data`. It syncs, raises alerts, runs tasks and accepts task reports only while it's running. Its local server listens on port 4317, or a free port if 4317 is taken.
 

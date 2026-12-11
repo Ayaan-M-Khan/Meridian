@@ -1,14 +1,15 @@
 # RunFex naming and release cutover
 
-RunFex is the display name. The first build is a bridge release: it keeps the
-old GitHub slug until an in-place upgrade and the new download names are verified.
+RunFex is the display name and the GitHub repository's current name. The repository
+was renamed before the first RunFex release, so users on Meridian v1.33.0 need a
+manual in-place upgrade once the first production RunFex installer is published.
 
 | Retained name | Reason |
 | --- | --- |
 | `Meridian.exe`, `com.aicommandcenter.desktop`, and the existing NSIS GUID and registry keys | Preserve existing shortcuts, taskbar identity, installation discovery and installer handoff. The executable's Product Name, installer and new shortcut labels are RunFex. |
 | `%APPDATA%\Meridian` (including Electron session storage and the data subdirectory) | Preserve the existing profile, settings, sessions and data. Older `AI Command Center` profiles still use the existing migration/fallback. An explicit test profile stays separate. |
 | `Meridian.lnk` and `AI Command Center.lnk` | Find legacy shortcut targets or clean up obsolete links only for the normally launched installed app. No real shell mutation from a disposable profile. |
-| `Ayaan-M-Khan/Meridian`, `Ayaan-M-Khan/ai-command-center`, and old release filenames | The updater bridge trusts downloads from the old and future slugs and continues querying the current slug. Prior release names remain valid. |
+| `Ayaan-M-Khan/Meridian`, `Ayaan-M-Khan/ai-command-center`, and old release filenames | The updater queries RunFex and accepts both historic aliases. Previous release names and direct links remain valid. |
 | `/api/meridian/*`, `meridian-backup`, `meridian-stats` | Existing Cloud Runners, encrypted backups and feeds use these route or format names. User-facing export filenames are RunFex; the wire formats are unchanged. |
 | Old prompt prefixes, stored provider/source labels, the MCP protocol identifier, and the `meridian:` key-derivation domain | Keep historical session recognition, protocol compatibility and stable identifiers. |
 | Old environment-variable names, historical release references and the `meridian-update` temp folder | Preserve existing integration or cleanup conventions. |
@@ -21,15 +22,14 @@ old GitHub slug until an in-place upgrade and the new download names are verifie
    interactive disposable VM that the taskbar pin still groups and launches
    correctly, and test the exact update download/relaunch path. Do not treat an
    unsigned CI artifact or a static check as a release.
-2. Verify the old production installer, blockmap and metadata still download
-   and match their GitHub digests. Ship RunFex as an update **under the existing
-   Meridian repository slug** after review and installation gates pass. Retain
-   the EXE, blockmap and metadata release pattern and watch update uptake.
-3. Only then rename the repository to **RunFex**. Do not reuse the old slugs.
-   Check old and new GitHub release and documentation URLs, latest-release API
-   metadata, actual downloads by hash, current-client update discovery, and
-   existing remotes. Update GitHub's description and homepage afterward.
-4. Users still on v1.33.0 at cutover may need one manual install: that updater
-   follows the API redirect but does not accept a canonical RunFex installer URL.
-   Publish the manual path in release notes. A passing redirect by itself is not
-   evidence that an old app can download an update.
+2. Verify both historical aliases and the canonical release URLs and digests.
+   The old release and PR links redirect to RunFex, but the latest-release API
+   now returns canonical RunFex asset URLs. Meridian v1.33.0 rejects those
+   URLs for automatic installation even when the asset name itself is valid.
+3. After review and Windows verification, publish the RunFex installer under
+   the current **RunFex** slug. In the release notes, direct old clients to
+   download the EXE manually and run it over their existing installation.
+   Retain the EXE, blockmap and metadata asset pattern. Do not reuse old slugs.
+4. Verify the published file by hash, both old and new direct release links,
+   and automatic discovery and download from a RunFex client. Update local
+   Git remotes and check GitHub's public description and homepage independently.
