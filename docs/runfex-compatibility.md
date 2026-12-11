@@ -1,8 +1,9 @@
 # RunFex naming and release cutover
 
 RunFex is the display name and the GitHub repository's current name. The repository
-was renamed before the first RunFex release, so users on Meridian v1.33.0 need a
-manual in-place upgrade once the first production RunFex installer is published.
+was renamed before the first RunFex release. Users on Meridian v1.33.0 need a
+one-time manual in-place upgrade using the published
+[RunFex 1.33.1 installer](https://github.com/Ayaan-M-Khan/RunFex/releases/tag/v1.33.1).
 
 | Retained name | Reason |
 | --- | --- |
