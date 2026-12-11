@@ -140,7 +140,7 @@ export function ingestHandler(req, res) {
     ingestFailures.fail(req.ip);
     throw new HttpError(401, 'Ingest token is missing or wrong.');
   }
-  if (!integration.enabled) throw new HttpError(409, 'This tool is turned off in Meridian.');
+  if (!integration.enabled) throw new HttpError(409, 'This tool is turned off in RunFex.');
 
   const body = req.body ?? {};
   const tasks = Array.isArray(body.tasks) ? body.tasks : body.task ? [body.task] : [];

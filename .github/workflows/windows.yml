@@ -1,0 +1,37 @@
+name: Windows verification
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [fresh, upgrade]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - if: matrix.scenario == 'fresh'
+        run: npm test
+      - run: npm run dist -- --publish never
+      - name: Smoke-test installed app
+        shell: pwsh
+        run: ./scripts/verify-windows-install.ps1 -Scenario ${{ matrix.scenario }}
+      - uses: actions/upload-artifact@v4
+        if: matrix.scenario == 'fresh'
+        with:
+          name: RunFex-Windows-x64-check
+          path: |
+            dist/RunFex-Setup-*.exe
+            dist/RunFex-Setup-*.exe.blockmap
+            dist/latest.yml
+          if-no-files-found: error

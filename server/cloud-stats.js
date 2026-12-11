@@ -1,8 +1,8 @@
 /**
  * Usage stats on your Cloud Runner's page: a small summary of counts, sent with the Cloud Runner connection's access
- * key, so the runner's Overview shows how Meridian on this computer is doing when you sign in there.
+ * key, so the runner's Overview shows how RunFex on this computer is doing when you sign in there.
  *
- * Only counts, and labels Meridian itself chose, are sent: tokens and requests per AI app (named by the app, never by
+ * Only counts, and labels RunFex itself chose, are sent: tokens and requests per AI app (named by the app, never by
  * what you called a connection), runs and how they went, the kinds of things you asked for, each AI app's connection
  * status, and whether cloud sync is backing up. Never prompts, answers, task, project or folder names, files or keys.
  * The runner keeps the newest summary per computer, under the Google account the key belongs to.
@@ -47,7 +47,7 @@ function toolStatus(i) {
   return 'error';
 }
 
-/** Folders your AI apps or Meridian worked in, and AI app sessions, over the last 30 days: counts only. */
+/** Folders your AI apps or RunFex worked in, and AI app sessions, over the last 30 days: counts only. */
 function projectCounts(since) {
   const rows = db.prepare("SELECT kind, detail FROM tasks WHERE updated_at >= ? AND (kind = 'session' OR detail LIKE '%\"folder\"%')").all(since);
   const folders = new Set();
@@ -64,7 +64,7 @@ function projectCounts(since) {
   return { active_30d: folders.size, sessions_30d: sessions };
 }
 
-/** The summary the runner gets. Every field is a count, a date, or a label from Meridian's own lists. */
+/** The summary the runner gets. Every field is a count, a date, or a label from RunFex's own lists. */
 export function buildCloudStats(now = new Date()) {
   const s = buildStats(now);
   const sync = getRaw('cloud_sync');
@@ -146,12 +146,12 @@ async function send({ force }) {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch {
-    return fail('error', `Couldn’t reach the runner at ${conn.host}. Meridian tries again in 10 minutes.`);
+    return fail('error', `Couldn’t reach the runner at ${conn.host}. RunFex tries again in 10 minutes.`);
   }
   const body = await res.json().catch(() => null);
   if (res.status === 404 || (res.ok && !body)) return fail('unsupported', 'Your runner doesn’t show usage stats yet. Open it in Google AI Studio and publish its newest version.');
   if (res.status === 401 || res.status === 403) return fail('refused', 'The runner refused the access key. Sign in to it again with Google here.');
-  if (res.status === 429) return fail('limited', 'The runner is limiting requests right now. Meridian tries again in 30 minutes.');
+  if (res.status === 429) return fail('limited', 'The runner is limiting requests right now. RunFex tries again in 30 minutes.');
   if (!res.ok) {
     const said = typeof body?.error === 'string' && body.error.trim() ? `: ${body.error.trim().slice(0, 160)}` : '';
     return fail('error', `The runner didn’t take the stats (${res.status})${said}`);

@@ -1,11 +1,11 @@
 /**
  * Connecting the Cloud Runner by signing in with Google, instead of copying an access key.
  *
- * Meridian opens your runner's /connect page in your browser. You sign in there with Google and allow Meridian on
- * this computer; the runner sends the browser back to this app's own address with a one-time code. Meridian swaps the
+ * RunFex opens your runner's /connect page in your browser. You sign in there with Google and allow RunFex on
+ * this computer; the runner sends the browser back to this app's own address with a one-time code. RunFex swaps the
  * code for an access key directly with the runner, proving with a secret only it holds (PKCE) that it started this
  * sign-in, checks the key against the feed, and saves the connection. The key never shows on screen or passes through
- * the browser, and the runner lists it under Connect Meridian, where you can revoke it. The runner only sends codes to
+ * the browser, and the runner lists it under Connect RunFex, where you can revoke it. The runner only sends codes to
  * this computer's own address (127.0.0.1 or localhost), so a website can't collect one.
  *
  * The runner's side:
@@ -28,7 +28,7 @@ const TIMEOUT_MS = 20_000;
 const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/;
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 const CALLBACK_PATH = '/api/cloud-runner/link/callback';
-const EXPIRED = 'This sign-in link has expired or was already used. Start again from Meridian.';
+const EXPIRED = 'This sign-in link has expired or was already used. Start again from RunFex.';
 
 const flows = new Map(); // state → flow
 
@@ -61,7 +61,7 @@ function cleanDevice(v) {
 export function startRunnerLink(req, { runner, device } = {}) {
   const base = runnerOrigin(runner);
   const host = String(req.get('host') ?? '');
-  if (!LOOPBACK.test(host)) throw new HttpError(400, 'Signing in to your runner works when Meridian runs on this computer. Use an access key instead: Connect a tool, then Cloud Runner (AI Studio).');
+  if (!LOOPBACK.test(host)) throw new HttpError(400, 'Signing in to your runner works when RunFex runs on this computer. Use an access key instead: Connect a tool, then Cloud Runner (AI Studio).');
   prune();
   if (flows.size >= 10) throw new HttpError(429, 'Too many sign-ins in progress. Wait a few minutes, then try again.');
   const state = randomToken(24);
@@ -105,8 +105,8 @@ export async function finishRunnerLink({ state, code, error }) {
     Object.assign(f, { status: 'error', error: message });
     return { ok: false, message };
   };
-  if (error) return fail(error === 'access_denied' ? 'You cancelled connecting Meridian. Nothing was changed.' : `The runner reported a problem: ${String(error).slice(0, 80)}.`);
-  if (typeof code !== 'string' || !/^[A-Za-z0-9_-]{20,200}$/.test(code)) return fail('The runner sent back an unreadable code. Start again from Meridian.');
+  if (error) return fail(error === 'access_denied' ? 'You cancelled connecting RunFex. Nothing was changed.' : `The runner reported a problem: ${String(error).slice(0, 80)}.`);
+  if (typeof code !== 'string' || !/^[A-Za-z0-9_-]{20,200}$/.test(code)) return fail('The runner sent back an unreadable code. Start again from RunFex.');
   const host = new URL(f.base).host;
   let res;
   try {
@@ -123,7 +123,7 @@ export async function finishRunnerLink({ state, code, error }) {
   const body = await res.json().catch(() => null);
   if (res.status === 404 || (res.ok && !body)) return fail('Your runner can’t connect by sign-in yet. Publish its newest version in Google AI Studio, or use an access key.');
   if (!res.ok || typeof body?.key !== 'string' || !/^mcr_[A-Za-z0-9_-]{20,200}$/.test(body.key)) {
-    return fail(typeof body?.error === 'string' && body.error.trim() ? body.error.trim().slice(0, 200) : `The runner didn’t hand over a key (${res.status}). Start again from Meridian.`);
+    return fail(typeof body?.error === 'string' && body.error.trim() ? body.error.trim().slice(0, 200) : `The runner didn’t hand over a key (${res.status}). Start again from RunFex.`);
   }
   const secret = `${f.base}/api/meridian/feed ${body.key}`;
   try {
@@ -138,7 +138,7 @@ export async function finishRunnerLink({ state, code, error }) {
   if (cloudSyncBrief().enabled) backUpNow().catch(() => {});
   retryStatsSoon();
   sendStats({ force: true }).catch(() => {});
-  return { ok: true, message: 'Meridian is connected to your Cloud Runner. You can close this tab and return to Meridian.' };
+  return { ok: true, message: 'RunFex is connected to your Cloud Runner. You can close this tab and return to RunFex.' };
 }
 
 const findFlow = (key) => {

@@ -96,7 +96,7 @@ test('the runner’s address: typed the way a browser shows it, or its feed URL'
   assert.throws(() => runnerOrigin('http://runner.example'), /must start with https/);
   assert.throws(() => runnerOrigin(''), /Enter your runner’s address/);
   assert.throws(() => runnerOrigin('https://user:pw@runner.example'), /user name or password/);
-  assert.throws(() => startRunnerLink({ get: () => 'meridian.example.com' }, { runner: RUNNER }), /works when Meridian runs on this computer/, 'the runner only sends codes to this computer, so a server elsewhere can’t use it');
+  assert.throws(() => startRunnerLink({ get: () => 'meridian.example.com' }, { runner: RUNNER }), /works when RunFex runs on this computer/, 'the runner only sends codes to this computer, so a server elsewhere can’t use it');
 });
 
 test('signing in: the browser goes to the runner, comes back with a code, and Meridian swaps it for a key', async () => {

@@ -106,7 +106,7 @@ test('the backup download needs the password; the old GET is gone', async () => 
   assert.equal((await call('POST', '/api/backup', { password: 'wrong one' })).status, 403);
   const ok = await call('POST', '/api/backup', { password: PASSWORD });
   assert.equal(ok.status, 200);
-  assert.match(ok.headers.get('content-disposition'), /meridian-backup-/);
+  assert.match(ok.headers.get('content-disposition'), /RunFex-backup-/);
   resetThrottleForTests();
 });
 

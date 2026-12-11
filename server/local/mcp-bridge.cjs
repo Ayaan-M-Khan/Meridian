@@ -31,11 +31,11 @@ function post(body) {
         } catch {
           json = null;
         }
-        if (res.statusCode !== 200 || !json) reject(new Error(json?.error || `Meridian returned HTTP ${res.statusCode}`));
+        if (res.statusCode !== 200 || !json) reject(new Error(json?.error || `RunFex returned HTTP ${res.statusCode}`));
         else resolve(json);
       });
     });
-    req.on('error', (err) => reject(new Error(`Can’t reach Meridian: ${err.message}`)));
+    req.on('error', (err) => reject(new Error(`Can’t reach RunFex: ${err.message}`)));
     req.end(data);
   });
 }
@@ -55,7 +55,7 @@ async function handle(msg) {
           protocolVersion: typeof params?.protocolVersion === 'string' ? params.protocolVersion : '2025-06-18',
           capabilities: { tools: {} },
           serverInfo: { name: 'meridian', version: '1.0.0' },
-          instructions: 'Functions of Meridian, the dashboard the person uses to track their AI tools.',
+          instructions: 'Functions of RunFex, the dashboard the person uses to track their AI tools.',
         });
       case 'ping':
         return reply(id, {});

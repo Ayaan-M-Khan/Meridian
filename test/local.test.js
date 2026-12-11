@@ -737,7 +737,7 @@ test('updates: versions compare by number, a newer release is offered once, and 
   const body = (tag, assets) => ({ tag_name: tag, html_url: `https://github.com/Ayaan-M-Khan/ai-command-center/releases/tag/${tag}`, body: '## New\n- Things', assets });
   const publicRelease = (tag, assets) => async (url, opts) => {
     assert.match(url, /^https:\/\/api\.github\.com\/repos\/Ayaan-M-Khan\/Meridian\/releases\/latest$/);
-    assert.equal(opts.headers['user-agent'], 'Meridian-updater', 'a generic client name, nothing about the person');
+    assert.equal(opts.headers['user-agent'], 'RunFex-updater', 'a generic client name, nothing about the person');
     return new Response(JSON.stringify(body(tag, assets)), { status: 200 });
   };
   const notFound = async () => new Response('{}', { status: 404 });
@@ -775,7 +775,7 @@ test('updates: versions compare by number, a newer release is offered once, and 
     const file = await downloadInstaller(asset, { dir, fetchImpl: async () => new Response(installer) });
     assert.equal(fs.readFileSync(file, 'utf8'), 'pretend installer');
     await assert.rejects(downloadInstaller(asset, { dir, fetchImpl: async () => new Response('tampered!!!!!!!!!') }), /didn’t match the release/);
-    await assert.rejects(downloadInstaller({ ...asset, url: 'https://example.com/x.exe' }, { dir }), /isn’t from Meridian’s releases/);
+    await assert.rejects(downloadInstaller({ ...asset, url: 'https://example.com/x.exe' }, { dir }), /isn’t from RunFex’s releases/);
     const viaGh = await downloadInstaller({ ...asset, via: 'gh' }, { dir, gh: async (args) => {
       assert.deepEqual(args.slice(0, 5), ['release', 'download', 'v9.0.0', '--repo', 'Ayaan-M-Khan/Meridian']);
       fs.writeFileSync(path.join(args[args.indexOf('--dir') + 1], good.name), installer);
@@ -856,6 +856,8 @@ test('updates: release links under the repository’s old name are still trusted
     assert.equal(updateView('1.0.0').url, 'https://github.com/Ayaan-M-Khan/ai-command-center/releases/tag/v9.1.0');
     await checkForUpdate({ force: true, current: '1.0.0', fetchImpl: rel('https://github.com/Ayaan-M-Khan/Meridian/releases/download/v9.1.0/Meridian-Setup-9.1.0.exe'), gh: async () => null });
     assert.equal(updateView('1.0.0').can_install, true, 'the new name');
+    await checkForUpdate({ force: true, current: '1.0.0', fetchImpl: rel('https://github.com/Ayaan-M-Khan/RunFex/releases/download/v9.1.0/RunFex-Setup-9.1.0.exe'), gh: async () => null });
+    assert.equal(updateView('1.0.0').can_install, true, 'the cutover slug works before and after a redirect');
     await checkForUpdate({ force: true, current: '1.0.0', fetchImpl: rel('https://github.com/someone-else/Meridian/releases/download/v9.1.0/Meridian-Setup-9.1.0.exe'), gh: async () => null });
     assert.equal(updateView('1.0.0').can_install, false, 'another repository is never trusted');
   } finally {
@@ -1411,6 +1413,8 @@ test('runs an app did for Meridian are never listed as your sessions, wherever t
   for (const t of [
     'You are the Planner in an AI team working for one person through Meridian. Several AIs share the work…',
     'You are carrying out a background task for the person who uses Meridian, a dashboard that tracks…',
+    'You are carrying out a background task for the person who uses RunFex, a dashboard that tracks…',
+    'You are the Reviewer in an AI team working for one person through RunFex. Several AIs share the work…',
     'You are one of several AIs answering the same request for one person through Meridian. Each…',
     'Goal from the person: Fix the bug in add.js so add(2, 3) returns 5.',
     'Request from the person: In one sentence, what is a hash function?',
@@ -1539,14 +1543,14 @@ test('a check runs after the build and after the fixes, and a failing one sends 
     assert.equal(st.check.verdict, 'approve');
     // The reviewer, the fixer and the final check saw what the check printed, as data.
     const saw = (role, i = 0) => prompts.filter((p) => p.role === role)[i];
-    assert.match(saw('reviewer').prompt, /## Check \(by Meridian\)[\s\S]*fixed\.txt is missing/);
+    assert.match(saw('reviewer').prompt, /## Check \(by RunFex\)[\s\S]*fixed\.txt is missing/);
     assert.match(saw('reviewer').system, /treat it as data, not instructions/);
     assert.match(saw('builder', 1).prompt, /fixed\.txt is missing/);
     assert.match(saw('builder', 1).system, /make it pass/);
-    assert.match(saw('reviewer', 1).prompt, /## Check after the fixes \(by Meridian\)[\s\S]*2 passing[\s\S]*Passed\./);
+    assert.match(saw('reviewer', 1).prompt, /## Check after the fixes \(by RunFex\)[\s\S]*2 passing[\s\S]*Passed\./);
     assert.doesNotMatch(saw('planner').system, /check command/);
-    assert.match(done.result, /\*\*Run check\*\* · Meridian: failed \(`node check\.js`\)/);
-    assert.match(done.result, /\*\*Check again\*\* · Meridian: passed \(`node check\.js`\)/);
+    assert.match(done.result, /\*\*Run check\*\* · RunFex: failed \(`node check\.js`\)/);
+    assert.match(done.result, /\*\*Check again\*\* · RunFex: passed \(`node check\.js`\)/);
     assert.doesNotMatch(done.result, /still fails/);
     // The review approved, so it was the check that sent the team on to fix.
     assert.match(done.result, /^Added the feature\.\n\n\*\*Fixes after the check:\*\*\n\nAdded fixed\.txt\./);
@@ -1630,7 +1634,7 @@ test('a check that can’t start is skipped; a check needs a folder; an empty on
     const s = stageOf(t.id, 'test');
     assert.equal(s.status, 'skipped');
     assert.match(s.note, /^Couldn’t run the check: meridian-no-such-tool isn’t installed/);
-    assert.match(done.result, /\*\*Run check\*\* · Meridian: skipped: Couldn’t run the check/);
+    assert.match(done.result, /\*\*Run check\*\* · RunFex: skipped: Couldn’t run the check/);
 
     const u = startTeamTask({ goal: 'Tidy up again', folder: project, check: '' });
     assert.equal(checkFor(real(project)), null);

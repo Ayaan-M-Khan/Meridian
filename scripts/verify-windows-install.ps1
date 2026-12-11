@@ -1,0 +1,97 @@
+param([Parameter(Mandatory)][ValidateSet('fresh','upgrade')][string]$Scenario)
+$ErrorActionPreference = 'Stop'
+# This script intentionally exercises the production installer identity. Never run it on a host install.
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
+  throw 'Use only a disposable GitHub-hosted Windows runner.'
+}
+$profilePath = Join-Path $env:APPDATA 'Meridian'
+$key = 'HKCU:\Software\142f0647-14b0-5c03-a7de-b9cdb5cd6a52'
+if ((Test-Path -LiteralPath $profilePath) -or (Test-Path -LiteralPath $key) -or (Test-Path -LiteralPath (Join-Path $env:APPDATA 'RunFex'))) {
+  throw 'Expected a clean runner with no app install or profile.'
+}
+$root = Join-Path $env:RUNNER_TEMP "runfex-$Scenario"
+$install = Join-Path $root 'AI Command Center'
+$exe = Join-Path $install 'Meridian.exe'
+New-Item -ItemType Directory -Path $root | Out-Null
+$version = (Get-Content 'package.json' -Raw | ConvertFrom-Json).version
+$candidate = (Resolve-Path "dist/RunFex-Setup-$version.exe").Path
+function Install-Checked([string]$File, [string]$Arguments) {
+  $p = Start-Process -FilePath $File -ArgumentList $Arguments -WindowStyle Hidden -PassThru
+  if (!$p.WaitForExit(120000)) { throw "Installer did not exit: $File" }
+  if ($p.ExitCode -ne 0) { throw "Installer failed ($($p.ExitCode)): $File" }
+  if (!(Test-Path -LiteralPath $exe)) { throw "Missing executable: $exe" }
+}
+function Wait-App([string]$Version, [hashtable]$Headers = @{}) {
+  $deadline = (Get-Date).AddSeconds(70)
+  do {
+    try {
+      $s = Invoke-RestMethod 'http://127.0.0.1:4317/api/auth/status' -Headers $Headers -TimeoutSec 3
+      if ($s.version -eq $Version) { return $s }
+    } catch {}
+    Start-Sleep -Milliseconds 350
+  } until ((Get-Date) -gt $deadline)
+  throw "App version $Version did not answer at its loopback endpoint."
+}
+function Stop-FixtureApp {
+  Get-Process -Name 'Meridian' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -eq $exe } |
+    Stop-Process -Force -PassThru | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
+}
+try {
+  if ($Scenario -eq 'fresh') {
+    Install-Checked $candidate "/S /D=$install"
+    $start = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\RunFex.lnk'
+    Start-Process -FilePath $start -WindowStyle Hidden | Out-Null
+    if (!(Wait-App $version).setupRequired) { throw 'Fresh install did not ask for an account.' }
+  } else {
+    $legacy = Join-Path $root 'Meridian-Setup-1.33.0.exe'
+    Invoke-WebRequest 'https://github.com/Ayaan-M-Khan/Meridian/releases/download/v1.33.0/Meridian-Setup-1.33.0.exe' -OutFile $legacy
+    if ((Get-FileHash $legacy -Algorithm SHA256).Hash -ne 'c855ad6e595431fea0c9b2a58cde680ecdc34b8bf875757b2ecf307d11432f5d') {
+      throw 'Legacy installer hash does not match the recorded GitHub release.'
+    }
+    Install-Checked $legacy "/S /D=$install"
+    Start-Process -FilePath $exe -ArgumentList '--hidden' -WindowStyle Hidden | Out-Null
+    if (!(Wait-App '1.33.0').setupRequired) { throw 'Legacy fixture unexpectedly has an account.' }
+    Stop-FixtureApp
+    $db = Join-Path $profilePath 'data\acc.db'
+    if (!(Test-Path -LiteralPath $db)) { throw 'Legacy profile database not found.' }
+    $fixture = @'
+const { createHash } = require('node:crypto');
+const { DatabaseSync } = require('node:sqlite');
+const db = new DatabaseSync(process.argv[2]);
+const token = process.argv[3];
+const t = Date.now();
+const username = 'runfex-ci-fixture';
+const id = db.prepare('INSERT INTO users(username,pass_hash,created_at) VALUES(?,?,?)').run(username,'not-a-login-password',new Date(t).toISOString()).lastInsertRowid;
+db.prepare('INSERT INTO sessions(token_hash,user_id,expires_at,created_at,last_seen,user_agent,method,persistent) VALUES(?,?,?,?,?,?,?,?)')
+  .run(createHash('sha256').update(token).digest('hex'),id,t+3600000,t,t,'RunFex CI fixture','password',1);
+const row = db.prepare("SELECT value FROM settings WHERE key='settings'").get();
+const settings = { ...(row ? JSON.parse(row.value) : {}), monthly_ceiling_usd: 123.45, desktop: { check_updates: false } };
+db.prepare('INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)').run('settings',JSON.stringify(settings));
+db.close();
+'@
+    $fixturePath = Join-Path $root 'seed.cjs'
+    Set-Content -LiteralPath $fixturePath -Value $fixture -Encoding utf8
+    $token = [guid]::NewGuid().ToString('N')
+    node $fixturePath $db $token
+    if ($LASTEXITCODE -ne 0) { throw 'Could not seed the disposable legacy profile.' }
+    # Same flags as the desktop updater. Do not start RunFex manually: this tests installer relaunch.
+    Install-Checked $candidate '/S --updated --force-run'
+    $headers = @{ Cookie = "acc_session=$token" }
+    $user = (Wait-App $version $headers).user
+    if ($user.username -ne 'runfex-ci-fixture') { throw 'The existing login session did not survive.' }
+    $state = Invoke-RestMethod 'http://127.0.0.1:4317/api/state' -Headers $headers
+    if ($state.settings.monthly_ceiling_usd -ne 123.45) { throw 'The existing settings did not survive.' }
+    if (Test-Path -LiteralPath (Join-Path $env:APPDATA 'RunFex')) { throw 'Upgrade created a new profile.' }
+  }
+  if ((Get-Item -LiteralPath $exe).VersionInfo.ProductName -cne 'RunFex') { throw 'Executable metadata is not RunFex.' }
+  $locations = @([Environment]::GetFolderPath('Desktop'), (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'))
+  $wsh = New-Object -ComObject WScript.Shell
+  foreach ($location in $locations) {
+    $link = Join-Path $location 'RunFex.lnk'
+    if (!(Test-Path -LiteralPath $link) -or $wsh.CreateShortcut($link).TargetPath -ne $exe) { throw "Invalid RunFex shortcut: $link" }
+  }
+  Write-Host "RunFex $Scenario install, live endpoint, executable metadata and shortcut targets passed."
+} finally {
+  Stop-FixtureApp
+}

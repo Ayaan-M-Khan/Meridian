@@ -33,7 +33,7 @@ const FOLDER_NOTE = (access, folder) => (access === 'git'
   ? `You’re working in the git repository at ${folder}. You may read its files and run git commands there (status, diff, log, add, commit, pull, push, fetch, branch, switch, merge, stash, tag), and use this app’s functions. Don’t change files yourself and don’t run any other commands. Never force-push, skip hooks (--no-verify), delete remote branches, discard changes or rewrite history: git reset, git clean and force-pushes are blocked (unstage with git restore --staged). If a push is refused, stop and explain why instead of forcing it. Before committing, look at git status and git diff, and write a clear, specific commit message. If a pull, merge or push needs credentials, hits a conflict or fails, stop and explain what happened instead of working around it. End with what you ran and what changed.`
   : `You’re working in the folder ${folder}. You may read, create and change files in it, and use this app’s functions. Don’t run commands that change, install, build or delete anything; if you read files through the shell, commands that only list or print files are fine. End with a short summary of what you changed, file by file.`);
 
-const SYSTEM = `You are carrying out a background task for the person who uses Meridian, a dashboard that tracks their AI tools, spending and tasks. Nobody is watching live, so work through the task to the end without asking questions; if something is ambiguous, make a sensible choice and say what you assumed.
+const SYSTEM = `You are carrying out a background task for the person who uses RunFex, a dashboard that tracks their AI tools, spending and tasks. Nobody is watching live, so work through the task to the end without asking questions; if something is ambiguous, make a sensible choice and say what you assumed.
 
 Report progress with report_progress: once at the start with your plan's first step, then after each meaningful step, with an honest overall percentage. The app uses these reports to show how far along you are and when you will finish.
 
@@ -83,7 +83,7 @@ function setStatus(id, status, fields = {}) {
   return t;
 }
 
-const CANCELLED = 'Cancelled from Meridian.';
+const CANCELLED = 'Cancelled from RunFex.';
 
 /** Creates the task and starts it, or queues it when two are already running. */
 export function startClaudeTask({ name, instructions, engine: engineId, previous = null, folder = null }) {
@@ -385,7 +385,7 @@ export function recoverRuns() {
   const left = db
     .prepare(`SELECT id, detail FROM tasks WHERE status IN ('running', 'queued') AND integration_id IN (SELECT id FROM integrations WHERE adapter = 'claude-assistant')`)
     .all();
-  const upd = db.prepare(`UPDATE tasks SET status = 'failed', error = 'Stopped because Meridian was closed while it ran.', finished_at = ?, step = NULL, detail = ? WHERE id = ?`);
+  const upd = db.prepare(`UPDATE tasks SET status = 'failed', error = 'Stopped because RunFex was closed while it ran.', finished_at = ?, step = NULL, detail = ? WHERE id = ?`);
   for (const t of left) {
     // An AI team task's timeline would otherwise still show a stage as working.
     let detail = t.detail;

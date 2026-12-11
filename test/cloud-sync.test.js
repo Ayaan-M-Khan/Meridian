@@ -102,7 +102,7 @@ test('a copy opens only with the key made from its passphrase, and any change is
   const settings = Buffer.from(copy);
   settings[4] = 16; // claims other scrypt settings: they're bound in, so it fails
   assert.throws(() => cs.unseal(settings, key));
-  assert.throws(() => cs.readHeader(Buffer.from('nope')), /isn’t a Meridian cloud backup/);
+  assert.throws(() => cs.readHeader(Buffer.from('nope')), /isn’t a RunFex cloud backup/);
   settings[4] = 30;
   assert.throws(() => cs.readHeader(settings), /can’t read that backup/, 'settings that would take too much memory are refused');
 });
