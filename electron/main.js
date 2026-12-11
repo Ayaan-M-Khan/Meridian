@@ -115,6 +115,8 @@ function moveDataFromOldName() {
   const profile = result === 'keep-legacy' ? legacy : current;
   fs.mkdirSync(profile, { recursive: true });
   app.setPath('userData', profile);
+  // Electron initializes its Chromium session path separately; keep cookies and localStorage in the same legacy profile.
+  app.setPath('sessionData', profile);
 }
 moveDataFromOldName();
 

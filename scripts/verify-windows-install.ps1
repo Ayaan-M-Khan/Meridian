@@ -86,7 +86,21 @@ db.close();
     if ($state.settings.monthly_ceiling_usd -ne 123.45) { throw 'The existing settings did not survive.' }
     $threads = Invoke-RestMethod 'http://127.0.0.1:4317/api/assistant/threads' -Headers $headers
     if (-not ($threads | Where-Object { $_.title -eq 'RunFex CI saved conversation' })) { throw 'The saved conversation did not survive.' }
-    if (Test-Path -LiteralPath (Join-Path $env:APPDATA 'RunFex')) { throw 'Upgrade created a new profile.' }
+    # Electron can create a bootstrap directory before main.js runs. Do not mistake
+    # crash reports or empty folders for a second persisted data/session profile.
+    $alternate = Join-Path $env:APPDATA 'RunFex'
+    if (Test-Path -LiteralPath $alternate) {
+      $paths = @(Get-ChildItem -LiteralPath $alternate -File -Recurse -Force |
+        ForEach-Object { [IO.Path]::GetRelativePath($alternate, $_.FullName) })
+      Write-Host ("Alternate startup files: " + ($paths -join ', '))
+      foreach ($relative in $paths) {
+        if ($relative -match '(^|[\\/])(acc\.db(?:-wal|-shm)?|Cookies(?:-journal)?|Local Storage|Session Storage)([\\/]|$)') {
+          throw "Upgrade wrote user or browser-session data under the new name: $relative"
+        }
+      }
+    }
+    $legacySession = Join-Path $profilePath 'Local Storage'
+    if (!(Test-Path -LiteralPath $legacySession -PathType Container)) { throw 'Legacy Chromium session storage not found.' }
   }
   if ((Get-Item -LiteralPath $exe).VersionInfo.ProductName -cne 'RunFex') { throw 'Executable metadata is not RunFex.' }
   $locations = @([Environment]::GetFolderPath('Desktop'), (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'))
