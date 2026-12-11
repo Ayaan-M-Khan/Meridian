@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][ValidateSet('fresh','upgrade')][string]$Scenario)
+param([Parameter(Mandatory)][ValidateSet('fresh','upgrade','upgrade-default')][string]$Scenario)
 $ErrorActionPreference = 'Stop'
 # This script intentionally exercises the production installer identity. Never run it on a host install.
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
@@ -15,11 +15,24 @@ $exe = Join-Path $install 'Meridian.exe'
 New-Item -ItemType Directory -Path $root | Out-Null
 $version = (Get-Content 'package.json' -Raw | ConvertFrom-Json).version
 $candidate = (Resolve-Path "dist/RunFex-Setup-$version.exe").Path
-function Install-Checked([string]$File, [string]$Arguments) {
+function Install-Checked([string]$File, [string]$Arguments, [switch]$LearnDefault) {
   $p = Start-Process -FilePath $File -ArgumentList $Arguments -WindowStyle Hidden -PassThru
   if (!$p.WaitForExit(120000)) { throw "Installer did not exit: $File" }
   if ($p.ExitCode -ne 0) { throw "Installer failed ($($p.ExitCode)): $File" }
-  if (!(Test-Path -LiteralPath $exe)) { throw "Missing executable: $exe" }
+  $registered = Get-ItemPropertyValue -LiteralPath $key -Name InstallLocation
+  if ($LearnDefault) {
+    # First legacy install used the default. Take the path from the existing
+    # installer registration, never from the new product name or hardcoded folder.
+    $prefix = [IO.Path]::GetFullPath($env:LOCALAPPDATA) + [IO.Path]::DirectorySeparatorChar
+    if (!([IO.Path]::GetFullPath($registered).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase))) {
+      throw "Default per-user install escaped LOCALAPPDATA: $registered"
+    }
+    $script:install = $registered
+    $script:exe = Join-Path $registered 'Meridian.exe'
+  }
+  if ($registered -ne $install -or !(Test-Path -LiteralPath $exe)) {
+    throw "Installed app did not stay at the expected location: $install (registered $registered)"
+  }
 }
 function Wait-App([string]$Version, [hashtable]$Headers = @{}) {
   $deadline = (Get-Date).AddSeconds(70)
@@ -49,7 +62,11 @@ try {
     if ((Get-FileHash $legacy -Algorithm SHA256).Hash -ne 'c855ad6e595431fea0c9b2a58cde680ecdc34b8bf875757b2ecf307d11432f5d') {
       throw 'Legacy installer hash does not match the recorded GitHub release.'
     }
-    Install-Checked $legacy "/S /D=$install"
+    if ($Scenario -eq 'upgrade-default') {
+      Install-Checked $legacy '/S' -LearnDefault
+    } else {
+      Install-Checked $legacy "/S /D=$install"
+    }
     Start-Process -FilePath $exe -ArgumentList '--hidden' -WindowStyle Hidden | Out-Null
     if (!(Wait-App '1.33.0').setupRequired) { throw 'Legacy fixture unexpectedly has an account.' }
     Stop-FixtureApp
@@ -108,6 +125,10 @@ db.close();
   foreach ($location in $locations) {
     $link = Join-Path $location 'RunFex.lnk'
     if (!(Test-Path -LiteralPath $link) -or $wsh.CreateShortcut($link).TargetPath -ne $exe) { throw "Invalid RunFex shortcut: $link" }
+    $old = Join-Path $location 'Meridian.lnk'
+    if (Test-Path -LiteralPath $old) {
+      Write-Host ("Legacy shortcut retained beside RunFex: " + $wsh.CreateShortcut($old).TargetPath)
+    }
   }
   Write-Host "RunFex $Scenario install, live endpoint, executable metadata and shortcut targets passed."
 } finally {

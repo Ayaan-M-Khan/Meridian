@@ -45,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [fresh, upgrade]
+        scenario: [fresh, upgrade, upgrade-default]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

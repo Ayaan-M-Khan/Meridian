@@ -1,9 +1,6 @@
 # RunFex: Windows workflow and compatibility
 
-This is a development checklist, not a compatibility claim. The [reference
-project](https://github.com/rynfar/meridian) documents a local client API bridge;
-RunFex starts from Ayaan's Windows app, which runs provider tools and tracks
-the work. No reference code or assets were used in this patch.
+This is a development checklist, not a compatibility claim. RunFex routes work through provider tools on the user's computer and tracks the results.
 
 | Capability | RunFex baseline | Acceptance target |
 | --- | --- | --- |

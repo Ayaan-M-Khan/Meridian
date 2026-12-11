@@ -860,6 +860,8 @@ test('updates: release links under the repository’s old name are still trusted
     assert.equal(updateView('1.0.0').can_install, true, 'the cutover slug works before and after a redirect');
     await checkForUpdate({ force: true, current: '1.0.0', fetchImpl: rel('https://github.com/someone-else/Meridian/releases/download/v9.1.0/Meridian-Setup-9.1.0.exe'), gh: async () => null });
     assert.equal(updateView('1.0.0').can_install, false, 'another repository is never trusted');
+    await checkForUpdate({ force: true, current: '1.0.0', fetchImpl: rel('https://github.com/Ayaan-M-Khan/RunFex2/releases/download/v9.1.0/RunFex-Setup-9.1.0.exe'), gh: async () => null });
+    assert.equal(updateView('1.0.0').can_install, false, 'a similarly named repository is not an alias');
   } finally {
     delete globalThis.accInstallUpdate;
     setRaw('update_check', undefined);
