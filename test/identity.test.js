@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { handOffTarget, isNormalLaunch, parseInstallLocation, samePath, shortcutsToRepair } from '../electron/identity.js';
+import { canManageInstalledWindowsIntegration, handOffTarget, isNormalLaunch, parseInstallLocation, samePath, shortcutsToRepair } from '../electron/identity.js';
 
 const INSTALLED_DIR = String.raw`C:\Users\pat\AppData\Local\Programs\AI Command Center`;
 const INSTALLED = String.raw`C:\Users\pat\AppData\Local\Programs\AI Command Center\Meridian.exe`;
@@ -43,4 +43,13 @@ test('only Meridian shortcuts that point at another Meridian.exe are repaired', 
     { file: 'Broken.lnk', link: null },
   ];
   assert.deepEqual(shortcutsToRepair(shortcuts, INSTALLED, 'win32').map((s) => s.file), ['Start Menu\\Meridian.lnk']);
+});
+
+test('only a normal installed Windows app can touch system shortcuts, notification registration or uninstall metadata', () => {
+  const profile = { platform: 'win32', installed: true, argv: ['Meridian.exe'], env: {} };
+  assert.equal(canManageInstalledWindowsIntegration(profile), true);
+  assert.equal(canManageInstalledWindowsIntegration({ ...profile, installed: false }), false);
+  assert.equal(canManageInstalledWindowsIntegration({ ...profile, platform: 'linux' }), false);
+  assert.equal(canManageInstalledWindowsIntegration({ ...profile, argv: ['Meridian.exe', '--user-data-dir=fixture'] }), false);
+  assert.equal(canManageInstalledWindowsIntegration({ ...profile, env: { ACC_DATA_DIR: 'fixture' } }), false);
 });

@@ -1,5 +1,5 @@
 /**
- * Cloud sync: an encrypted copy of Meridian's data, kept in your Cloud Runner (your own app in Google AI Studio, which
+ * Cloud sync: an encrypted copy of RunFex's data, kept in your Cloud Runner (your own app in Google AI Studio, which
  * stores it in your own Google Cloud project), so another computer signed in to the same runner can restore it.
  *
  * - The copy holds what a backup file holds (backup.js): never your password, API keys or ingest tokens.
@@ -71,10 +71,10 @@ export function seal(plain, key, salt, kdf = KDF) {
 
 /** The salt and scrypt settings a copy's key was made with. */
 export function readHeader(copy) {
-  if (!Buffer.isBuffer(copy) || copy.length < 8 || !copy.subarray(0, 4).equals(MAGIC)) throw new HttpError(400, 'That isn’t a Meridian cloud backup.');
+  if (!Buffer.isBuffer(copy) || copy.length < 8 || !copy.subarray(0, 4).equals(MAGIC)) throw new HttpError(400, 'That isn’t a RunFex cloud backup.');
   const [logN, r, p, saltLen] = copy.subarray(4, 8);
   const ok = logN >= 14 && logN <= 17 && r >= 1 && r <= 8 && p >= 1 && p <= 4 && saltLen >= 16 && saltLen <= 64;
-  if (!ok || copy.length < 8 + saltLen + 28) throw new HttpError(400, 'This version of Meridian can’t read that backup. Update the app, then try again.');
+  if (!ok || copy.length < 8 + saltLen + 28) throw new HttpError(400, 'This version of RunFex can’t read that backup. Update the app, then try again.');
   return { kdf: { logN, r, p }, salt: copy.subarray(8, 8 + saltLen), headLen: 8 + saltLen };
 }
 
@@ -127,7 +127,7 @@ export function runnerEndpoint(name) {
   }
   const url = new URL(conn.url);
   const path = url.pathname.replace(/\/+$/, '');
-  if (!path.endsWith('/feed')) throw new HttpError(409, 'The Cloud Runner connection’s feed URL should end in /feed. Copy it again from the runner’s Connect Meridian panel.');
+  if (!path.endsWith('/feed')) throw new HttpError(409, 'The Cloud Runner connection’s feed URL should end in /feed. Copy it again from the runner’s desktop connection panel.');
   url.pathname = `${path.slice(0, -'/feed'.length)}/${name}`;
   return { row, base: url.toString(), key: conn.key, host: url.host };
 }
@@ -156,8 +156,8 @@ async function call(conn, method, path = '', body) {
   if (res.status === 401 || res.status === 403) throw new HttpError(424, 'The runner refused the access key. Sign in to it again with Google here, or add a new key on the Cloud Runner tool’s page.');
   if (res.status === 404) throw path ? new HttpError(404, 'That backup is no longer in the cloud.') : new HttpError(424, REPUBLISH);
   if (res.status === 413) throw new HttpError(424, 'Your data is too large for the runner to keep (over 16 MB once compressed).');
-  if (res.status === 429) throw passing(new HttpError(424, 'The runner is limiting requests right now. Meridian tries again shortly.'));
-  if (res.status >= 500) throw passing(new HttpError(424, `The runner returned an error (${res.status}). Meridian tries again shortly.`));
+  if (res.status === 429) throw passing(new HttpError(424, 'The runner is limiting requests right now. RunFex tries again shortly.'));
+  if (res.status >= 500) throw passing(new HttpError(424, `The runner returned an error (${res.status}). RunFex tries again shortly.`));
   if (!res.ok) throw new HttpError(424, `The runner returned an error (${res.status}). Try again later.`);
   if (Number(res.headers.get('content-length') ?? 0) > MAX_REPLY) throw new HttpError(424, 'The runner’s reply is too large to read.');
   const text = await res.text();

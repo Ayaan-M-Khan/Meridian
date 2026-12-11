@@ -22,7 +22,7 @@ const HOOKS = [
 
 // POSIX sh, as git runs hooks (Git for Windows uses its own sh). Same script for every hook name.
 const SCRIPT = `#!/bin/sh
-# Added by Meridian for one git task. Refuses pushes that would overwrite or delete history on the remote,
+# Added by RunFex for one git task. Refuses pushes that would overwrite or delete history on the remote,
 # then runs this repository's own hook of the same name.
 name=\${0##*/}
 own=$(GIT_CONFIG_COUNT=0 git config --get core.hooksPath 2>/dev/null)
@@ -33,12 +33,12 @@ if [ "$name" = pre-push ]; then
     [ -n "$lref" ] || continue
     case $lsha in
       *[!0]*) ;;
-      *) echo "Meridian blocked deleting $rref on the remote. Git tasks can't delete remote branches." >&2; exit 1 ;;
+      *) echo "RunFex blocked deleting $rref on the remote. Git tasks can't delete remote branches." >&2; exit 1 ;;
     esac
     case $rsha in
       *[!0]*)
         if ! git merge-base --is-ancestor "$rsha" "$lsha" 2>/dev/null; then
-          echo "Meridian blocked a push that would overwrite history on the remote ($rref). Pull and merge the remote's changes first, then push normally." >&2
+          echo "RunFex blocked a push that would overwrite history on the remote ($rref). Pull and merge the remote's changes first, then push normally." >&2
           exit 1
         fi ;;
     esac
@@ -54,7 +54,7 @@ exit 0
 export function repositoryHooks(folder) {
   if (!folder) return [];
   // GIT_CONFIG_COUNT=0: the repository's own settings, not a check already in this environment.
-  // Meridian's own settings (ACC_*: its encryption key, data folder) never reach git or anything a repository's config
+  // RunFex's own settings (ACC_*: its encryption key, data folder) never reach git or anything a repository's config
   // makes it run, as with every other program the app starts (childEnv in cli.js).
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^ACC_/i.test(k)));
   const git = (args) => spawnSync('git', args, { cwd: folder, encoding: 'utf8', windowsHide: true, timeout: 10_000, env: { ...env, GIT_CONFIG_COUNT: '0' } });

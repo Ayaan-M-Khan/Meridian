@@ -1,7 +1,7 @@
 /* Inter (SIL Open Font License 1.1), served by the app itself: no font service is contacted. */
 @font-face { font-family: 'Inter'; font-style: normal; font-display: swap; font-weight: 100 900; src: url('/vendor/fonts/inter/inter-latin-wght-normal.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 @font-face { font-family: 'Inter'; font-style: normal; font-display: swap; font-weight: 100 900; src: url('/vendor/fonts/inter/inter-latin-ext-wght-normal.woff2') format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
-/* AI Command Center. Dark first, with a light theme. Sidebar + scrolling content on desktop; bottom tabs on phones. */
+/* RunFex. Dark first, with a light theme. Sidebar + scrolling content on desktop; bottom tabs on phones. */
 :root {
   --bg: #0b0c0f;
   --glow-1: transparent;
@@ -1135,18 +1135,12 @@ th { color: var(--text-3); }
 .si-rules li::before { content: "○"; display: inline-block; width: 16px; }
 .si-rules li.ok { color: var(--ok); }
 .si-rules li.ok::before { content: "✓"; }
-/* 1.17: a globe's meridians behind the brand panel (still for reduced motion), and "welcome back" with your name */
+/* Routing lines behind the sign-in panel. */
 .si-brand { overflow: hidden; }
 .si-brand::after { display: none; }
 .si-brand > :not(.si-art) { position: relative; z-index: 1; }
-.si-art { position: absolute; right: -200px; bottom: -200px; width: 400px; height: 400px; pointer-events: none; fill: none; stroke: rgba(255, 255, 255, 0.09); stroke-width: 1; }
+.si-art { position: absolute; right: -96px; bottom: -118px; width: 400px; height: 400px; pointer-events: none; fill: none; stroke: rgba(255, 181, 108, 0.24); stroke-width: 1.5; }
 .si-art * { vector-effect: non-scaling-stroke; }
-.si-art .m { transform-box: fill-box; transform-origin: center; animation: si-turn 16s ease-in-out infinite alternate; }
-.si-art .m:nth-of-type(2) { animation-delay: -4s; }
-.si-art .m:nth-of-type(3) { animation-delay: -8s; }
-.si-art .m:nth-of-type(4) { animation-delay: -12s; }
-@keyframes si-turn { from { transform: scaleX(1); } to { transform: scaleX(-1); } }
-@media (prefers-reduced-motion: reduce) { .si-art .m { animation: none; } }
 .si-who { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
 .si-avatar { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; background: var(--primary-bg, var(--accent)); color: var(--primary-fg, #fff); font-size: 15px; font-weight: 650; text-transform: uppercase; }
 .si-who-name { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
@@ -1394,9 +1388,8 @@ a.wb-si:hover, button.wb-si:hover { background: var(--surface-2); color: var(--t
 .wb-tree.nav { min-height: 0; }
 .wb-tree a.wb-item { display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 12px 0 22px; border-radius: 0; font-size: 13px; font-weight: 400; color: var(--text-2); }
 .wb-tree a.wb-item:hover { background: var(--surface-2); color: var(--text); }
-/* Meridian's mark: the north marker turns white where the mark sits on a colored background. */
-.map-hub-icon, .wb-logo, .si-mark { --brand-dot: #3d8bfd; }
-.map-hub-icon { --brand-dot: #ffffff; }
+.wb-logo, .si-mark { background: #351331; color: #ffb56c; }
+.boot-mark { background: url("./favicon.png") center / contain no-repeat; }
 .wb-logo svg { width: 17px; height: 17px; }
 .si-mark svg { width: 22px; height: 22px; }
 .si-name { letter-spacing: 0.32em; font-size: 12px; color: rgba(233, 236, 246, 0.85); }

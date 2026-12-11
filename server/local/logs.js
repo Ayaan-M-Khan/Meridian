@@ -87,8 +87,8 @@ const appRun = (cwd) => typeof cwd === 'string' && /[\\/](assistant-workspace|br
  * Meridian's instructions. Matched on the session's title (its first message, spaces collapsed).
  */
 const OWN_PROMPTS = [
-  /^You are carrying out a background task for the person who uses Meridian/,
-  /^You are the (Planner|Builder|Reviewer|Debugger) in an AI team working for one person through Meridian/,
+  /^You are carrying out a background task for the person who uses (?:Meridian|RunFex)\b/,
+  /^You are the (Planner|Builder|Reviewer|Debugger) in an AI team working for one person through (?:Meridian|RunFex)\b/,
   /^You are one of several AIs answering the same request for one person/,
   /^Several AIs answered the same request for one person/,
   /^Goal from the person: /,

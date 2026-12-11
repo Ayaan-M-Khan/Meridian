@@ -1,9 +1,9 @@
 {
-  "name": "meridian",
-  "productName": "Meridian",
-  "version": "1.33.0",
-  "description": "Meridian: your AI command center. Usage, limits, tasks and a map of every AI tool you use, in one private desktop app.",
-  "author": "Meridian",
+  "name": "runfex",
+  "productName": "RunFex",
+  "version": "1.33.1",
+  "description": "RunFex: run the right AI and see what it changed in one private desktop app.",
+  "author": "RunFex",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -33,7 +33,7 @@
   },
   "build": {
     "appId": "com.aicommandcenter.desktop",
-    "productName": "Meridian",
+    "productName": "RunFex",
     "directories": {
       "output": "dist",
       "buildResources": "build"
@@ -48,7 +48,8 @@
       "target": [
         "nsis"
       ],
-      "icon": "build/icon.png"
+      "icon": "build/icon.png",
+      "executableName": "Meridian"
     },
     "nsis": {
       "oneClick": false,
@@ -56,8 +57,8 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Meridian",
-      "artifactName": "Meridian-Setup-${version}.exe"
+      "shortcutName": "RunFex",
+      "artifactName": "RunFex-Setup-${version}.exe"
     },
     "mac": {
       "target": "dmg",

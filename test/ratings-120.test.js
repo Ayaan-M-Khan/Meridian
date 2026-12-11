@@ -87,7 +87,7 @@ test('Download CSV: what the list shows, safe to open in a spreadsheet, only for
   const r = await me('GET', '/api/ratings/export');
   assert.equal(r.status, 200);
   assert.match(r.headers.get('content-type'), /^text\/csv; charset=utf-8/);
-  assert.match(r.headers.get('content-disposition'), /^attachment; filename="meridian-ratings-\d{4}-\d{2}-\d{2}\.csv"$/);
+  assert.match(r.headers.get('content-disposition'), /^attachment; filename="RunFex-ratings-\d{4}-\d{2}-\d{2}\.csv"$/);
   assert.ok(r.text.startsWith('﻿'), 'marked as UTF-8 for spreadsheets');
   const lines = r.text.slice(1).split('\r\n').filter(Boolean);
   assert.equal(lines[0], 'rated_at_utc,ai,part,kind_of_work,rating,reason,rated_in,title');

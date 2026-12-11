@@ -67,8 +67,8 @@ const ICON = {
   pulse: svg('<path d="M1.5 8.5h3l1.8-4.5 3.2 8 1.8-3.5h3.2"/>'),
   repeat: svg('<path d="M2.8 7A5.2 5.2 0 0 1 12.4 4.4M13.2 9a5.2 5.2 0 0 1-9.6 2.6"/><path d="M12.8 1.8v2.9H9.9M3.2 14.2v-2.9h2.9"/>'),
   search: svg('<circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4l3.6 3.6"/>'),
-  // Meridian's mark: a globe with one meridian, and a marker at its north point.
-  brand: svg('<circle cx="8" cy="8.7" r="5.5"/><ellipse cx="8" cy="8.7" rx="2.15" ry="5.5"/><circle cx="8" cy="3.2" r="1.55" style="fill: var(--brand-dot, #3d8bfd); stroke: none"/>', 'fill="none" stroke="currentColor" stroke-width="1.35"'),
+  // Trestle joint: two routes join one workbench.
+  brand: svg('<path d="M2 3.5h6.9v3H14v3H8.9v3H2v-2.5h4.2v-4H2z"/>', 'fill="currentColor" stroke="none"'),
   shield: svg('<path d="M8 1.6l5.2 2v4.1c0 3.2-2.2 5.6-5.2 6.7-3-1.1-5.2-3.5-5.2-6.7V3.6z"/><path d="M5.8 8l1.6 1.6 2.9-3"/>'),
   map: svg('<path d="M1.8 3.6l4-1.6 4.4 1.8 4-1.6v10.2l-4 1.6-4.4-1.8-4 1.6z"/><path d="M5.8 2v10.2M10.2 3.8V14"/>'),
   pause: svg('<path d="M5.5 3.5v9M10.5 3.5v9"/>', 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"'),
@@ -116,7 +116,7 @@ const CAP_LONG = {
 const NOTIFY_LABELS = {
   my_task_done: ['Your tasks', 'When an assistant or AI team task you started finishes or fails'],
   security: ['Sign-in and security', 'New sign-ins, password changes and two-step verification changes'],
-  update: ['App updates', 'When a new version of Meridian is available'],
+  update: ['App updates', 'When a new version of RunFex is available'],
   task_failed: ['Failed tasks', 'When a reported task fails'],
   task_completed: ['Completed tasks', 'When a reported task finishes'],
   task_stalled: ['Stalled tasks', 'When a task that reports progress stops updating'],
@@ -129,7 +129,7 @@ const NOTIFY_LABELS = {
   reminder: ['Reminders', 'At the time you asked to be reminded about a task'],
   digest: ['Your week', 'Monday mornings: how last week went, in figures'],
 };
-const HUE = { Anthropic: 'clay', OpenAI: 'mint', Google: 'blue', GitHub: 'slate', Anysphere: 'slate', 'Perplexity AI': 'teal', 'Your own': 'violet', 'Meridian': 'brand' };
+const HUE = { Anthropic: 'clay', OpenAI: 'mint', Google: 'blue', GitHub: 'slate', Anysphere: 'slate', 'Perplexity AI': 'teal', 'Your own': 'violet', 'RunFex': 'brand', 'Meridian': 'brand' };
 const KIND_LABEL = { local: 'Your account, no API key', api: 'API key', manual: 'Tracked manually', builtin: 'Built in' };
 
 /** Task filters you can land on (taskGroups). */
@@ -204,8 +204,8 @@ async function api(path, { method = 'GET', body, timeout = method === 'GET' ? 30
     // Reads give up after 30 s so a stuck request never freezes a page; changes wait for their answer.
     res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), ...(timeout ? { signal: AbortSignal.timeout(timeout) } : {}) });
   } catch (err) {
-    throw new Error(err?.name === 'TimeoutError' ? 'Meridian’s server took too long to answer. It tries again shortly.'
-      : 'Can’t reach Meridian’s server. If the app is restarting, it reconnects by itself in a few seconds.');
+    throw new Error(err?.name === 'TimeoutError' ? 'RunFex’s server took too long to answer. It tries again shortly.'
+      : 'Can’t reach RunFex’s server. If the app is restarting, it reconnects by itself in a few seconds.');
   }
   let json = {};
   try {
@@ -297,11 +297,11 @@ const GOOGLE_G = '<svg viewBox="0 0 48 48" aria-hidden="true" width="18" height=
 const EYE = svg('<path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/>');
 /** The username last signed in here, so the next sign-in only asks for the password. Kept on this computer only. */
 const LAST_USER = 'acc-last-user';
-/** Behind the sign-in page's brand panel: a globe's meridians, turning slowly (still if you prefer less motion). */
+/** A quiet routing pattern behind the sign-in panel. */
 const SI_ART = `<svg class="si-art" viewBox="0 0 400 400" aria-hidden="true" focusable="false">
-  <circle cx="200" cy="200" r="190"/><path d="M10 200H390M23.4 130H376.6M23.4 270H376.6M61.4 70H338.6M61.4 330H338.6"/>
-  <ellipse class="m" cx="200" cy="200" rx="190" ry="190"/><ellipse class="m" cx="200" cy="200" rx="190" ry="190"/>
-  <ellipse class="m" cx="200" cy="200" rx="190" ry="190"/><ellipse class="m" cx="200" cy="200" rx="190" ry="190"/></svg>`;
+  <path d="M8 80h120v82h264M8 112h88v82h296M8 282h120v-56h264M8 314h152v-56h232"/>
+  <path d="M128 80v-42h264M160 314v48h232"/>
+</svg>`;
 
 async function showAuth(view = null, message = '') {
   closeModal();
@@ -340,8 +340,8 @@ function renderAuth() {
     main = `<form class="si-form" data-form="setup" autocomplete="on">
       <div class="si-step">First run</div>
       <h1>Create your account</h1>
-      <p class="si-lead">This is the only account for Meridian on this computer. You’ll use it to sign in each time.</p>
-      <p class="si-note">${ICON.repeat}<span><b>Moving from another computer?</b> Create your account here first, then bring your data over from your Cloud Runner. Meridian shows you how once you’re in.</span></p>
+      <p class="si-lead">This is the only account for RunFex on this computer. You’ll use it to sign in each time.</p>
+      <p class="si-note">${ICON.repeat}<span><b>Moving from another computer?</b> Create your account here first, then bring your data over from your Cloud Runner. RunFex shows you how once you’re in.</span></p>
       <div class="si-field"><label for="f-user">Username</label><input class="si-input" id="f-user" name="username" autocomplete="username" required autocapitalize="off" spellcheck="false" maxlength="64"></div>
       ${passField('f-pass', 'Password', 'new-password', 'minlength="12" aria-describedby="pw-rules"')}
       <div class="si-meter" aria-hidden="true"><i id="pw-bar"></i></div>
@@ -357,7 +357,7 @@ function renderAuth() {
     main = `<form class="si-form" data-form="verify" autocomplete="off">
       <div class="si-step">Two-step verification</div>
       <h1>Enter your code</h1>
-      <p class="si-lead">Open your authenticator app and enter the 6-digit code for Meridian.</p>
+      <p class="si-lead">Open your authenticator app and enter the 6-digit code for RunFex.</p>
       <div class="si-field"><label for="f-code2">Verification code</label><input class="si-input si-code" id="f-code2" name="code" inputmode="text" autocomplete="one-time-code" required maxlength="16" spellcheck="false" placeholder="123 456"></div>
       <button class="si-btn primary" type="submit">Verify and sign in</button>
       ${errorBox}
@@ -378,9 +378,9 @@ function renderAuth() {
     // Signed in here before: just the password, with your name to show whose account it is.
     const known = readStore(LAST_USER);
     const who = known
-      ? `<div class="si-who"><span class="si-avatar" aria-hidden="true">${esc([...known][0] ?? '')}</span><span class="si-who-name"><b>${esc(known)}</b><span>Your Meridian account on this computer</span></span><button type="button" class="si-link" data-action="auth-other-user">Not you?</button></div>
+      ? `<div class="si-who"><span class="si-avatar" aria-hidden="true">${esc([...known][0] ?? '')}</span><span class="si-who-name"><b>${esc(known)}</b><span>Your RunFex account on this computer</span></span><button type="button" class="si-link" data-action="auth-other-user">Not you?</button></div>
         <input id="f-user" name="username" autocomplete="username" value="${esc(known)}" hidden>`
-      : `<p class="si-lead">Use your Meridian account on this computer.</p>
+      : `<p class="si-lead">Use your RunFex account on this computer.</p>
         <div class="si-field"><label for="f-user">Username</label><input class="si-input" id="f-user" name="username" autocomplete="username" required autocapitalize="off" spellcheck="false" maxlength="64"></div>`;
     main = `<form class="si-form" data-form="login" autocomplete="on">
       ${known ? '<div class="si-step">Welcome back</div>' : ''}
@@ -397,11 +397,11 @@ function renderAuth() {
   }
   $('#root').innerHTML = `<div class="si">
     <div class="si-shell">
-      <aside class="si-brand" aria-label="About Meridian">
+      <aside class="si-brand" aria-label="About RunFex">
         ${SI_ART}
         <div class="si-mark">${ICON.brand}</div>
-        <div class="si-name">Meridian</div>
-        <h2 class="si-tag">Your AI tools, usage and work, in one secure place.</h2>
+        <div class="si-name">RunFex</div>
+        <h2 class="si-tag">Run the right AI. See what it changed.</h2>
         <ul class="si-points">
           <li>${ICON.shield}<span><b>Stays on this computer.</b> Your data leaves it only when you use an AI, under your own account.</span></li>
           <li>${ICON.repeat}<span><b>Backed up, encrypted.</b> Cloud sync keeps a copy in your own Cloud Runner that only your passphrase opens, ready for your other computers.</span></li>
@@ -472,7 +472,7 @@ function renderShell() {
   <button class="skip-link" data-action="skip">Skip to content</button>
   <div class="wb">
     <nav class="wb-activity" aria-label="Main">
-      <a class="wb-logo" href="#dashboard" title="Meridian" aria-label="Meridian overview">${ICON.brand}</a>
+      <a class="wb-logo" href="#dashboard" title="RunFex" aria-label="RunFex overview">${ICON.brand}</a>
       ${['dashboard', 'map', 'assistant', 'tasks', 'projects', 'automations', 'usage', 'stats', 'notifications'].map(act).join('')}
       <div class="wb-grow"></div>
       ${['tools', 'security', 'privacy', 'settings'].map(act).join('')}
@@ -494,7 +494,7 @@ function renderShell() {
     <div class="wb-main main">
       <div class="wb-tabs" id="wb-tabs" role="tablist" aria-label="Open pages"></div>
       <header class="wb-bar topbar">
-        <nav class="wb-crumbs topbar-title" aria-label="You are here"><span class="wb-crumb-root">Meridian</span><span class="wb-crumb-sep" aria-hidden="true">›</span><h1 id="page-title"></h1></nav>
+        <nav class="wb-crumbs topbar-title" aria-label="You are here"><span class="wb-crumb-root">RunFex</span><span class="wb-crumb-sep" aria-hidden="true">›</span><h1 id="page-title"></h1></nav>
         <button class="wb-search" data-action="open-palette" aria-label="Search or run a command">${ICON.search}<span>Search or run a command</span><kbd>Ctrl P</kbd></button>
         <button class="btn icon-btn ghost" data-action="toggle-dock" aria-pressed="false" aria-label="Chat panel" title="Chat panel (Ctrl+L)">${ICON.chat}</button>
         <a class="btn icon-btn ghost" href="#notifications" aria-label="Alerts" title="Alerts">${ICON.bell}<span class="dot-badge" id="bell-count" hidden></span></a>
@@ -704,7 +704,7 @@ function updateChrome() {
   });
   $('#page-title').textContent = currentTitle();
   // The window's title (and its taskbar button) says how many alerts are unread.
-  document.title = `${d?.unread && !S.demo ? `(${d.unread}) ` : ''}${currentTitle()} · Meridian`;
+  document.title = `${d?.unread && !S.demo ? `(${d.unread}) ` : ''}${currentTitle()} · RunFex`;
   $('#demo-banner').hidden = !S.demo;
   $('#updated').textContent = S.loadError ? 'Couldn’t refresh' : d ? `Updated ${rel(d.generated_at)}` : '';
   const counts = d ? { tools: d.stats.needs_attention, tasks: d.stats.running, notifications: d.unread } : {};
@@ -1772,7 +1772,7 @@ const VIEWS = {
 
   projects() {
     const d = S.data;
-    const head = `<div class="page-head"><div><h2>Projects</h2><p>The folders your AI apps worked in recently, from the sessions listed on Tasks and the tasks Meridian ran in a folder. Resume a session to pick it up where it left off.</p></div></div>`;
+    const head = `<div class="page-head"><div><h2>Projects</h2><p>The folders your AI apps worked in recently, from the sessions listed on Tasks and the tasks RunFex ran in a folder. Resume a session to pick it up where it left off.</p></div></div>`;
     // Loaded for the current mode: the demo has sample projects, so it never shows your real folders.
     if (!S.projects || S.projects.demo !== Boolean(d.demo)) return `${head}<section class="card"><div class="empty">Loading…</div></section>`;
     return `${head}<div class="task-tools"><input class="input task-search" id="project-search" type="search" placeholder="Search projects and sessions" value="${esc(S.projectQuery ?? '')}" aria-label="Search projects and sessions" autocomplete="off"></div>
@@ -1802,7 +1802,7 @@ const VIEWS = {
           <span class="auto-ico sm">${ICON[t.mode === 'team' ? 'team' : t.mode === 'compare' ? 'chat' : 'repeat']}</span>
           <span class="min0"><b>${esc(t.name)}</b><span class="faint small block">${esc(scheduleText(t.schedule))} · ${esc(MODE_LABEL[t.mode])}</span></span></button>`).join('')}</div>
       </section>` : ''}
-      <p class="fine">Times are this computer’s local time. Automations run while Meridian is open or in the tray. A run that was due while the app was closed is skipped rather than run late.</p>`;
+      <p class="fine">Times are this computer’s local time. Automations run while RunFex is open or in the tray. A run that was due while the app was closed is skipped rather than run late.</p>`;
   },
 
   notifications() {
@@ -1836,7 +1836,7 @@ const VIEWS = {
   security() {
     const d = S.data;
     const x = S.sec;
-    const head = `<div class="page-head"><div><h2>Sign-in &amp; security</h2><p>How you sign in to Meridian, and who is signed in.</p></div></div>`;
+    const head = `<div class="page-head"><div><h2>Sign-in &amp; security</h2><p>How you sign in to RunFex, and who is signed in.</p></div></div>`;
     if (d.demo) return `${head}<div class="callout warn">Exit the demo to change how you sign in.</div>`;
     if (!x) return `${head}<section class="card"><div class="empty">Loading…</div></section>`;
     const pwField = (id, name, label, auto, extra = '') => `<div class="field"><label for="${id}">${label}</label><div class="si-pass"><input class="input" id="${id}" name="${name}" type="password" autocomplete="${auto}" required maxlength="200" ${extra}><button type="button" class="si-eye" data-action="toggle-pass" data-target="${id}" aria-label="Show password" aria-pressed="false">${EYE}</button></div></div>`;
@@ -1858,7 +1858,7 @@ const VIEWS = {
     if (S.secCodes) {
       twoStep = `<div class="callout warn"><b>Save these recovery codes now.</b> Each signs you in once if you lose your phone. They won’t be shown again.</div>
         <ol class="sec-codes" id="sec-codes">${S.secCodes.map((c) => `<li><code>${esc(c)}</code></li>`).join('')}</ol>
-        <pre id="sec-codes-raw" hidden>${esc(`Meridian recovery codes for ${x.username}\nEach works once.\n\n${S.secCodes.join('\n')}`)}</pre>
+        <pre id="sec-codes-raw" hidden>${esc(`RunFex recovery codes for ${x.username}\nEach works once.\n\n${S.secCodes.join('\n')}`)}</pre>
         <div class="form-actions"><button class="btn" data-action="copy" data-target="sec-codes-raw">Copy</button><button class="btn" data-action="save-codes">${ICON.download}Save as file</button><button class="btn primary" data-action="codes-done">I’ve saved them</button></div>`;
     } else if (x.two_factor) {
       twoStep = `<p class="muted small">Signing in with your password also needs a code from your authenticator app. ${plural(x.recovery_left ?? 0, 'recovery code')} left.</p>
@@ -1889,17 +1889,17 @@ const VIEWS = {
     const g = x.google;
     let google;
     if (!g.configured) {
-      google = `<p class="muted small">Sign in with your Google account instead of your password. Google needs to know which app is asking, so you register Meridian in your own Google Cloud account first. It’s free and takes a few minutes:</p>
+      google = `<p class="muted small">Sign in with your Google account instead of your password. Google needs to know which app is asking, so you register RunFex in your own Google Cloud account first. It’s free and takes a few minutes:</p>
         <ol class="sec-steps">
           <li>Open <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Google Cloud Console → APIs &amp; Services → Credentials</a> and pick or create a project.</li>
-          <li>If asked, set up the consent screen (Google Auth Platform): app name “Meridian”, audience <b>External</b>, your email as the contact. Under <b>Audience → Test users</b>, add the Google account you’ll sign in with.</li>
+          <li>If asked, set up the consent screen (Google Auth Platform): app name “RunFex”, audience <b>External</b>, your email as the contact. Under <b>Audience → Test users</b>, add the Google account you’ll sign in with.</li>
           <li>Choose <b>Create credentials → OAuth client ID</b>, application type <b>Desktop app</b>, name it, and create it.</li>
           <li>Copy the <b>Client ID</b> and <b>Client secret</b> into the boxes below.</li>
         </ol>
         <form class="form" data-form="google-client">
           <div class="form-row"><div class="field"><label for="gc-id">Client ID</label><input class="input" id="gc-id" name="client_id" autocomplete="off" spellcheck="false" required placeholder="1234…apps.googleusercontent.com"></div>
             <div class="field"><label for="gc-secret">Client secret</label><input class="input" id="gc-secret" name="client_secret" type="password" autocomplete="off" spellcheck="false" required placeholder="GOCSPX-…"></div></div>
-          <div class="form-row">${pwField('gc-pass', 'password', 'Your Meridian password', 'current-password')}</div>
+          <div class="form-row">${pwField('gc-pass', 'password', 'Your RunFex password', 'current-password')}</div>
           <div class="form-actions"><button class="btn primary" type="submit">Save</button><span class="faint small">The secret is encrypted on this computer.</span></div>
           <div class="error-text" data-error></div></form>`;
     } else if (!g.linked) {
@@ -1936,7 +1936,7 @@ const VIEWS = {
   privacy() {
     const d = S.data;
     const p = S.privacyInfo;
-    const head = `<div class="page-head"><div><h2>Privacy &amp; data</h2><p>What Meridian keeps, where your data goes, and how to control or delete it.</p></div></div>`;
+    const head = `<div class="page-head"><div><h2>Privacy &amp; data</h2><p>What RunFex keeps, where your data goes, and how to control or delete it.</p></div></div>`;
     if (!p) return `${head}<section class="card"><div class="empty">Loading…</div></section>`;
     const dis = d.demo ? 'disabled' : '';
     const c = p.counts;
@@ -1987,7 +1987,7 @@ const VIEWS = {
         <div class="form-actions"><button class="btn" data-action="backup-download" ${dis}>${ICON.download}Download a copy</button>
           ${S.eraseOpen ? '' : `<button class="btn danger" data-action="erase-open" ${dis}>${ICON.trash}Delete everything…</button>`}</div>
         ${S.eraseOpen ? `<form class="pv-erase" data-form="erase">
-          <p><b>This permanently deletes everything Meridian keeps</b>: your account, tools and keys, usage, tasks and results, conversations, alerts, automations and settings. It can’t be undone. The AI apps you connected and their own history aren’t affected, and neither are copies in your Cloud Runner: delete those first in Settings → Cloud sync. The app then starts over as if newly installed.</p>
+          <p><b>This permanently deletes everything RunFex keeps</b>: your account, tools and keys, usage, tasks and results, conversations, alerts, automations and settings. It can’t be undone. The AI apps you connected and their own history aren’t affected, and neither are copies in your Cloud Runner: delete those first in Settings → Cloud sync. The app then starts over as if newly installed.</p>
           <div class="form-row"><div class="field"><label for="er-pass">Your password</label><input class="input" id="er-pass" name="password" type="password" autocomplete="current-password" required></div>
             <div class="field"><label for="er-confirm">Type DELETE to confirm</label><input class="input" id="er-confirm" name="confirm" autocomplete="off" required pattern="DELETE" spellcheck="false"></div></div>
           <div class="form-actions"><button class="btn danger" type="submit">${ICON.trash}Delete everything</button><button class="btn ghost" type="button" data-action="erase-cancel">Keep my data</button></div>
@@ -1996,7 +1996,7 @@ const VIEWS = {
       <section class="card pv-about"><div class="card-head">${ICON.info}<h3>About</h3><span class="aside">Version ${esc(d.update?.current ?? '')}</span></div>
         <p><b>AI-generated content.</b> Chat replies, task results, AI team work, merged answers and the daily summary are written by AI models from other companies, and each is labelled with the AI that wrote it. They can be wrong or out of date, so check anything important before relying on it.</p>
         <p><b>Your accounts.</b> Work you run here counts toward your plans and follows each provider’s terms and privacy policy. Only connect accounts you’re allowed to use, and only give an AI team folders you’re allowed to change.</p>
-        <p><b>Not affiliated.</b> Meridian isn’t made, endorsed or sponsored by Anthropic, OpenAI, Google, GitHub, Microsoft, Anysphere or Perplexity. Their product names are trademarks of their owners and appear only to identify the tools you connect. The coloured initials aren’t their logos.</p>
+        <p><b>Not affiliated.</b> RunFex isn’t made, endorsed or sponsored by Anthropic, OpenAI, Google, GitHub, Microsoft, Anysphere or Perplexity. Their product names are trademarks of their owners and appear only to identify the tools you connect. The coloured initials aren’t their logos.</p>
         <details class="pv-licenses"><summary>Open-source software in this app</summary>
           <ul>${[['Electron', 'MIT'], ['Express', 'MIT'], ['Chart.js', 'MIT'], ['Anthropic SDK for TypeScript', 'MIT'], ['Inter typeface', 'SIL Open Font License 1.1'], ['Node.js', 'MIT and others']].map(([n, l]) => `<li>${esc(n)} <span class="faint">· ${esc(l)}</span></li>`).join('')}</ul>
           <p class="fine">Each package’s licence ships with it in the app’s files.</p></details>
@@ -2109,7 +2109,7 @@ const VIEWS = {
           ${(() => {
             const cur = st.desktop?.shortcut ?? 'off';
             const busy = cur !== 'off' && d.shortcut && !d.shortcut.registered;
-            return `<div class="switch"><span><span class="switch-label">Shortcut from anywhere</span><span class="faint small">${busy ? `<span class="warn-text">Another program is using ${esc(cur)}. Choose other keys, or close that program: Meridian tries again every minute.</span>` : 'Brings Meridian forward with the chat ready to type in, from any program. Off unless you choose keys.'}</span></span>
+            return `<div class="switch"><span><span class="switch-label">Shortcut from anywhere</span><span class="faint small">${busy ? `<span class="warn-text">Another program is using ${esc(cur)}. Choose other keys, or close that program: RunFex tries again every minute.</span>` : 'Brings RunFex forward with the chat ready to type in, from any program. Off unless you choose keys.'}</span></span>
               <select class="input pv-select" data-desktop-shortcut aria-label="Shortcut from anywhere" ${dis}>${['off', 'Ctrl+Alt+M', 'Ctrl+Alt+Space', 'Ctrl+Shift+Space'].map((k) => `<option value="${k}" ${cur === k ? 'selected' : ''}>${k === 'off' ? 'Off' : esc(k)}</option>`).join('')}</select></div>`;
           })()}
           ${(() => {
@@ -2212,7 +2212,7 @@ function projectCard(p, searching) {
   const first = firstProjectKey();
   const open = searching || (S.projectOpen ? S.projectOpen.has(p.key) : p.key === first);
   const apps = p.apps.map((a) => `<span class="proj-app" title="${esc(a.name)}: ${esc(plural(a.sessions, a.id === 'team' || a.id === 'claude-api' ? 'task' : 'session'))}">${logo({ adapter: a.id, vendor: a.vendor, name: a.name }, 'xs')}<span class="num">${a.sessions}</span></span>`).join('');
-  const facts = [plural(p.sessions, 'session'), p.tasks ? plural(p.tasks, 'Meridian task') : null, p.tokens != null ? `${fmtNum(p.tokens)} tokens` : null, p.last_at ? `active ${rel(p.last_at)}` : null, projectRatingsText(p.ratings)].filter(Boolean).join(' · ');
+  const facts = [plural(p.sessions, 'session'), p.tasks ? plural(p.tasks, 'RunFex task') : null, p.tokens != null ? `${fmtNum(p.tokens)} tokens` : null, p.last_at ? `active ${rel(p.last_at)}` : null, projectRatingsText(p.ratings)].filter(Boolean).join(' · ');
   const tags = `${p.running ? ' <span class="tag accent">Active now</span>' : ''}${p.folder && !p.exists ? ' <span class="tag">Folder gone</span>' : ''}`;
   return `<section class="card proj${open ? ' open' : ''}">
     <button class="proj-head" data-action="project-toggle" data-key="${esc(p.key)}" aria-expanded="${open}">
@@ -2231,7 +2231,7 @@ function projectCard(p, searching) {
   </section>`;
 }
 
-/** Your ratings of a project's Meridian tasks, for its card: "2 rated Good · 1 to rate". */
+/** Your ratings of a project's RunFex tasks, for its card: "2 rated Good · 1 to rate". */
 function projectRatingsText(r) {
   if (!r) return null;
   return [r.good ? `${r.good} rated Good` : null, r.poor ? `${r.poor} rated Not good` : null, r.to_rate ? `${r.to_rate} to rate` : null].filter(Boolean).join(' · ') || null;
@@ -2462,8 +2462,8 @@ const copies = (n) => `${n} ${n === 1 ? 'copy' : 'copies'}`;
 const REFUSED_KEY = /refused the access key/;
 /** "in 3m", or "in a moment" when it's due within the minute. */
 const dueIn = (iso) => (iso && Date.parse(iso) - Date.now() >= 60_000 ? rel(iso) : 'in a moment');
-/** The card says when Meridian tries again, so a message that already promises it loses that line. */
-const plainError = (msg) => String(msg ?? '').replace(/\s*Meridian tries again shortly\.$/, '');
+/** The card says when RunFex tries again, so a message that already promises it loses that line. */
+const plainError = (msg) => String(msg ?? '').replace(/\s*(?:Meridian|RunFex) tries again shortly\.$/, '');
 
 /**
  * Where cloud sync stands, in a few words: from the card's view, or from /api/state's brief for the status bar. The
@@ -2481,11 +2481,11 @@ function syncStanding(c) {
   return { tone: 'pending', text: 'First backup soon' };
 }
 
-/** The card's status: the last copy and the next, or what went wrong and when Meridian tries again. */
+/** The card's status: the last copy and the next, or what went wrong and when RunFex tries again. */
 function syncNow(c, st) {
   const last = c.last_upload_at ? `The last copy went up ${esc(rel(c.last_upload_at))}.` : 'No copy has gone up yet.';
   if (st.tone === 'retry') {
-    return `<div class="callout info small">Couldn’t back up just now: ${esc(plainError(c.last_error))} Meridian tries again ${esc(dueIn(c.next_at))}. ${last}</div>`;
+    return `<div class="callout info small">Couldn’t back up just now: ${esc(plainError(c.last_error))} RunFex tries again ${esc(dueIn(c.next_at))}. ${last}</div>`;
   }
   if (st.tone === 'warn') return `<div class="callout warn small">Couldn’t back up${c.last_upload_at ? ` (the last copy is from ${esc(rel(c.last_upload_at))})` : ''}: ${esc(c.last_error)}</div>`;
   const dev = `<b>${esc(c.device)}</b>`;
@@ -2494,7 +2494,7 @@ function syncNow(c, st) {
     : st.tone === 'ok'
       ? [ICON.check, `Backed up ${esc(rel(c.last_upload_at))}`, `From ${dev}. Your next change goes up a couple of minutes after you make it.`]
       : c.pending
-        ? [ICON.clock, `Your changes go up ${esc(dueIn(c.next_at))}`, `${c.last_upload_at ? `${last} ` : ''}Meridian waits a moment, so a burst of changes goes up as one copy.`]
+        ? [ICON.clock, `Your changes go up ${esc(dueIn(c.next_at))}`, `${c.last_upload_at ? `${last} ` : ''}RunFex waits a moment, so a burst of changes goes up as one copy.`]
         : [ICON.clock, `The first copy goes up ${esc(dueIn(c.next_at))}`, `From ${dev}.`];
   return `<div class="sync-now tone-${st.tone}" role="status">${icon}<div><b>${head}</b><span>${sub}</span></div></div>`;
 }
@@ -2538,10 +2538,10 @@ function cloudSyncCard(d) {
     const from = [...new Set(S.cloudBackups.map((b) => b.device).filter(Boolean))].slice(0, 3);
     status = `<div class="callout info small">Your runner has ${copies(S.cloudBackups.length)}${from.length ? ` from <b>${from.map(esc).join('</b>, <b>')}</b>` : ''}. Restore one to bring that data here, or turn on cloud sync with the same passphrase to back up this computer as well.</div>`;
   }
-  // In the desktop app, nothing runs once the window closes unless Meridian stays in the tray, so say so and offer it.
+  // In the desktop app, nothing runs once the window closes unless RunFex stays in the tray, so say so and offer it.
   const desk = d.settings?.desktop ?? {};
   if (c.enabled && d.desktop_app && !desk.keep_running) {
-    status += `<div class="callout info small keep-running"><span>Backups pause whenever Meridian’s window is closed, and so does reading your AI apps’ sessions. Keep it running in the system tray so they carry on.</span>
+    status += `<div class="callout info small keep-running"><span>Backups pause whenever RunFex’s window is closed, and so does reading your AI apps’ sessions. Keep it running in the system tray so they carry on.</span>
       <div class="form-actions"><button class="btn small" data-action="keep-running" ${dis}>Keep running in the tray</button>${desk.open_at_login ? '' : `<button class="btn small ghost" data-action="keep-running" data-login="1" ${dis}>Keep running and start at sign-in</button>`}</div></div>`;
   }
   const actions = c.enabled
@@ -2554,25 +2554,25 @@ function cloudSyncCard(d) {
     ${S.cloudSetupOpen && !c.enabled ? cloudSetupForm(c) : `<div class="form-actions">${actions}</div>`}
     ${S.cloudBackups ? cloudBackupsList(d) : ''}
     ${cloudStatsBlock(c, d)}
-    <p class="fine">Changes go up a couple of minutes after you make them, anything else once an hour, and a last copy when Meridian quits or updates. It uses your Cloud Runner connection (${esc(c.connection.name)}) and its access key, so there’s nothing else to paste. The runner keeps the newest five copies, and one a day for the week before.</p>`);
+    <p class="fine">Changes go up a couple of minutes after you make them, anything else once an hour, and a last copy when RunFex quits or updates. It uses your Cloud Runner connection (${esc(c.connection.name)}) and its access key, so there’s nothing else to paste. The runner keeps the newest five copies, and one a day for the week before.</p>`);
 }
 
 /** Signing in to your runner with Google instead of pasting a key (server/cloud-link.js), or the wait while you allow it. */
 function runnerLinkBlock(c, d, { again = false } = {}) {
   const dis = d.demo ? 'disabled' : '';
   if (S.runnerLink) {
-    return `<div class="callout info small runner-wait"><span class="spin"></span><span>Your browser opened your runner. Sign in with Google there and click <b>Allow</b>; Meridian connects by itself.</span></div>
+    return `<div class="callout info small runner-wait"><span class="spin"></span><span>Your browser opened your runner. Sign in with Google there and click <b>Allow</b>; RunFex connects by itself.</span></div>
       <div class="form-actions"><button class="btn small" data-action="runner-link-open">${ICON.external}Open the page again</button><button class="btn ghost small" data-action="runner-link-cancel">Cancel</button></div>`;
   }
   return `<form class="cloud-form" data-form="runner-link">
     <div class="field"><label for="rl-addr">Your runner’s address</label><input class="input" id="rl-addr" name="runner" value="${esc(c.runner_address ?? '')}" placeholder="your-runner.ai.studio" maxlength="300" required spellcheck="false" autocomplete="off"></div>
     <div class="form-actions"><button class="btn google-btn" type="submit" ${dis}>${GOOGLE_G}<span>${again ? 'Sign in with Google again' : 'Sign in with Google'}</span></button>${again ? '' : `<button class="btn ghost" type="button" data-action="add-tool" ${dis}>Use an access key instead</button>`}</div>
-    <p class="fine">Your browser opens your runner. Sign in with Google there and allow Meridian on this computer, and Meridian connects by itself: there’s no key to copy. The address is the one your browser shows on the runner’s page.</p>
+    <p class="fine">Your browser opens your runner. Sign in with Google there and allow RunFex on this computer, and RunFex connects by itself: there’s no key to copy. The address is the one your browser shows on the runner’s page.</p>
     ${S.runnerLinkError ? `<div class="error-text">${esc(S.runnerLinkError)}</div>` : ''}<div class="error-text" data-error></div>
   </form>`;
 }
 
-/** Opens your runner's sign-in page in the browser and waits until you allow Meridian there. */
+/** Opens your runner's sign-in page in the browser and waits until you allow RunFex there. */
 async function runnerLink(runner) {
   const r = await api('/api/cloud-runner/link/start', { method: 'POST', body: { runner, device: S.cloudSync?.device } });
   stopRunnerLink(false);
@@ -2642,7 +2642,7 @@ function cloudSetupForm(c) {
       <div class="field"><label for="cs-pass2">Passphrase again</label><input class="input" id="cs-pass2" name="confirm" type="password" autocomplete="new-password" required></div>
     </div>
     <div class="field"><label for="cs-device">Name for this computer</label><input class="input" id="cs-device" name="device" maxlength="80" value="${esc(c.device)}"></div>
-    <p class="fine">${from ? `Use the passphrase you chose on <b>${esc(from)}</b>, so your computers share one set of copies.` : `At least ${c.min_passphrase} characters. Use the same passphrase on your other computers.`} Meridian can’t recover it, and without it the copies in the cloud can’t be opened, so keep it somewhere safe.</p>
+    <p class="fine">${from ? `Use the passphrase you chose on <b>${esc(from)}</b>, so your computers share one set of copies.` : `At least ${c.min_passphrase} characters. Use the same passphrase on your other computers.`} RunFex can’t recover it, and without it the copies in the cloud can’t be opened, so keep it somewhere safe.</p>
     <label class="switch" data-mismatch hidden><span><span class="switch-label">Start over with this passphrase</span><span class="faint small">Only if you’ve lost the old one. Copies made with the old one stay in the runner but won’t open with this one, so use this one on your other computers from now on.</span></span><input type="checkbox" name="new_passphrase"></label>
     <div class="form-actions"><button class="btn primary" type="submit">${ICON.shield}Turn on and back up</button><button class="btn ghost" type="button" data-action="cloud-setup-cancel">Cancel</button></div>
     <div class="error-text" data-error></div>
@@ -2655,7 +2655,7 @@ function cloudBackupsList(d) {
   const rows = list.map((b) => {
     const open = S.cloudRestoreId === b.id;
     return `<div class="row"><div class="row-main"><div class="row-title">${esc(b.device ?? 'Unknown computer')}</div>
-        <div class="row-sub">${b.created_at ? `Made ${esc(when(b.created_at))}` : 'Date unknown'} · ${esc(fmtBytes(b.size))}${b.app_version ? ` · Meridian ${esc(b.app_version)}` : ''}</div>
+        <div class="row-sub">${b.created_at ? `Made ${esc(when(b.created_at))}` : 'Date unknown'} · ${esc(fmtBytes(b.size))}${b.app_version ? ` · RunFex ${esc(b.app_version)}` : ''}</div>
         ${open ? cloudRestoreForm(b) : ''}</div>
       ${open ? '' : `<button class="btn small" data-action="cloud-restore-open" data-id="${esc(b.id)}" ${dis}>Restore…</button>`}</div>`;
   }).join('');
@@ -2674,7 +2674,7 @@ function cloudRestoreForm(b) {
     <b>Restore this copy?</b> It replaces everything in the app now: tools, tasks and their results, conversations, alerts, automations and settings. Your account, the Claude API key and the Cloud Runner connection stay as they are; other tools’ keys need adding again.
     <div class="form-row">
       <div class="field"><label for="cr-phrase">The copy’s passphrase</label><input class="input" id="cr-phrase" name="passphrase" type="password" autocomplete="off" maxlength="1024" required></div>
-      <div class="field"><label for="cr-password">Your Meridian password</label><input class="input" id="cr-password" name="password" type="password" autocomplete="current-password" required></div>
+      <div class="field"><label for="cr-password">Your RunFex password</label><input class="input" id="cr-password" name="password" type="password" autocomplete="current-password" required></div>
     </div>
     <label class="switch"><span><span class="switch-label">Keep backing up this computer</span><span class="faint small">With the same passphrase, so your computers share one set of copies.</span></span><input type="checkbox" name="keep_syncing" checked></label>
     <div class="form-actions"><button class="btn danger" type="submit">Replace with this copy</button><button class="btn ghost" type="button" data-action="cloud-restore-cancel">Cancel</button></div>
@@ -2966,7 +2966,7 @@ function chatBody(d, { docked = false } = {}) {
 /** A conversation as a Markdown file: who said what, each reply labelled with the AI that wrote it. */
 function chatMarkdown(th) {
   const name = (id) => S.data?.engines.find((e) => e.id === id)?.label ?? 'The assistant';
-  const out = [`# ${th.title}`, '', `Saved from Meridian on ${new Date().toLocaleString()}. Replies are AI-generated and can be wrong.`, ''];
+  const out = [`# ${th.title}`, '', `Saved from RunFex on ${new Date().toLocaleString()}. Replies are AI-generated and can be wrong.`, ''];
   for (const it of th.items ?? []) {
     if (it.role === 'user') out.push(`**You:** ${it.text}`, '');
     else if (it.role === 'assistant') {
@@ -3221,7 +3221,7 @@ function autoCard(a) {
 
 /**
  * An automation's runs, newest first: how each went, when, how long it took and how you rated it, with a line on how
- * they went overall. Only runs Meridian still has (deleting a task, or the clean-up, takes it out).
+ * they went overall. Only runs RunFex still has (deleting a task, or the clean-up, takes it out).
  */
 function openAutomationHistory(id) {
   const a = S.data.automations?.find((x) => String(x.id) === String(id));
@@ -3286,11 +3286,11 @@ function welcome() {
   };
   return `<section class="hero welcome">
     <div class="eyebrow">Welcome, ${esc(S.user.username)}</div>
-    <h2>Bring your AI tools together</h2>
-    <p>Connect the AI apps you already use with your own account. No API keys needed. Their usage, sessions and limits show up here, and you can ask them to do things from this app.</p>
+    <h2>Run the right AI. See what it changed.</h2>
+    <p>Connect the AI tools you already use to route jobs and track their usage. For work in a project folder, open the task afterward to review its file changes and undo them if needed.</p>
     <div class="welcome-apps">${local === null ? '<div class="faint small"><span class="spin"></span> Looking for AI apps on this computer…</div>' : local.map(item).join('')}</div>
     <div class="form-actions"><button class="btn" data-action="add-tool">${ICON.key}Connect with an API key or track a tool</button><button class="btn ghost" data-action="toggle-demo">Explore with demo data</button></div>
-    <p class="small welcome-restore">Used Meridian on another computer? <button class="link" data-action="go-cloud-sync">Bring it here from your Cloud Runner</button></p>
+    <p class="small welcome-restore">Used RunFex on another computer? <button class="link" data-action="go-cloud-sync">Bring it here from your Cloud Runner</button></p>
   </section>`;
 }
 
@@ -3802,7 +3802,7 @@ function changesSection(c, t) {
     ${!demo && c.put_back_blocked && files.some((f) => f.can_put_back) ? `<p class="fine">${esc(c.put_back_blocked)}</p>` : ''}
     ${c.more ? `<p class="fine">${plural(c.more, 'more file')} changed too; the first ${files.length} are listed.</p>` : ''}
     ${c.partial ? '<p class="fine">This folder has more files than the app reads, so some changes may not be listed.</p>' : ''}
-    <p class="fine">${t?.status === 'running' ? 'Listed when the task ends. ' : ''}Meridian read the folder when the task started and again when it ended, without running anything in it. Changes you or other programs made there in that time are included. Earlier copies for putting files back are kept for 30 days.</p></div>`;
+    <p class="fine">${t?.status === 'running' ? 'Listed when the task ends. ' : ''}RunFex read the folder when the task started and again when it ended, without running anything in it. Changes you or other programs made there in that time are included. Earlier copies for putting files back are kept for 30 days.</p></div>`;
 }
 
 /** After putting files back: says how it went, keeps what was left alone (and why) in the panel, and redraws it. */
@@ -4009,7 +4009,7 @@ function taskReport(t, detail) {
       lines.push(`- ${REPORT_PART[part] ?? part} by ${who}: ${r.value > 0 ? 'Good' : 'Not good'}${r.reason ? ` (${RATE_REASONS[r.reason] ?? r.reason})` : ''}`);
     }
   }
-  lines.push('', `_Saved from Meridian${S.data.update?.current ? ` ${S.data.update.current}` : ''} on ${new Date().toLocaleString()}._`);
+  lines.push('', `_Saved from RunFex${S.data.update?.current ? ` ${S.data.update.current}` : ''} on ${new Date().toLocaleString()}._`);
   return `${lines.join('\n')}\n`;
 }
 
@@ -4296,7 +4296,7 @@ function teamTimeline(t) {
       return `<li class="tl ${s.status}">
         <span class="tl-dot">${st.icon ? ICON[st.icon] : '<span class="spin"></span>'}</span>
         <div class="min0">
-          <div class="tl-head">${s.role === 'check' ? `<span class="logo xs hue-brand">${ICON.check}</span>` : engineById(s.engine, s.engine_label)}<b>${esc(s.label)}</b><span class="faint">${esc(s.role === 'check' ? 'Meridian runs your command' : s.engine_label)}</span><span class="tl-meta ${s.verdict === 'changes' || s.verdict === 'fail' || s.status === 'waiting' ? 'warn-text' : ''}">${esc(verdict)}${esc(took)}${since}</span></div>
+          <div class="tl-head">${s.role === 'check' ? `<span class="logo xs hue-brand">${ICON.check}</span>` : engineById(s.engine, s.engine_label)}<b>${esc(s.label)}</b><span class="faint">${esc(s.role === 'check' ? 'RunFex runs your command' : s.engine_label)}</span><span class="tl-meta ${s.verdict === 'changes' || s.verdict === 'fail' || s.status === 'waiting' ? 'warn-text' : ''}">${esc(verdict)}${esc(took)}${since}</span></div>
           ${s.note ? `<div class="faint small">${esc(s.note)}</div>` : ''}${s.error ? `<div class="err-text small">${esc(s.error)}</div>` : ''}
           <div class="tl-out" id="tl-out-${esc(s.key)}"></div>
         </div></li>`;
@@ -4315,7 +4315,7 @@ function openTeamTask(preset = {}) {
         <span class="help">With a folder, the builder can create and change files in it, and the planner, reviewer and debugger can read them. None of them run shell commands, except Codex inside its own sandbox. Use a folder you have a copy of, such as a git project.</span></div>
       <div class="field" id="tt-check-field"${preset.folder ? '' : ' hidden'}><label for="tt-check">Check command (optional)</label>
         <input class="input mono" id="tt-check" name="check" autocomplete="off" spellcheck="false" maxlength="300" placeholder="e.g. npm test">
-        <span class="help">Meridian runs it after the build and after the fixes, and the team fixes what fails. It runs your project’s code, including what the AI wrote, so use it only for a folder you trust. One program and its arguments, without <code>&amp;&amp;</code> or <code>|</code>. If the AI changes what it runs, such as <code>package.json</code>, you’re asked first. Remembered for this folder.</span></div>
+        <span class="help">RunFex runs it after the build and after the fixes, and the team fixes what fails. It runs your project’s code, including what the AI wrote, so use it only for a folder you trust. One program and its arguments, without <code>&amp;&amp;</code> or <code>|</code>. If the AI changes what it runs, such as <code>package.json</code>, you’re asked first. Remembered for this folder.</span></div>
       <div><div class="lineup-label">Who does what</div><div id="tt-lineup">${lineupStrip(lineup)}</div></div>
       <div class="form-actions"><button class="btn primary" type="submit">${ICON.play}Start team task</button><a class="btn ghost" href="#settings" data-action="close">Change roles</a></div>
       <div class="error-text" data-error></div>
@@ -4601,7 +4601,7 @@ const FORMS = {
   async 'backup-download'(fd) {
     const res = await fetch('/api/backup', { method: 'POST', headers: { 'x-acc-request': '1', 'content-type': 'application/json' }, body: JSON.stringify({ password: fd.password }) });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Backup failed (${res.status}).`);
-    const name = res.headers.get('content-disposition')?.match(/filename="([^"]+)"/)?.[1] ?? 'meridian-backup.json';
+    const name = res.headers.get('content-disposition')?.match(/filename="([^"]+)"/)?.[1] ?? 'RunFex-backup.json';
     saveFile(name, await res.blob());
     closeModal();
     toast('Backup saved');
@@ -4966,7 +4966,7 @@ const ACTIONS = {
   'alerts-csv'() {
     const list = [...(S.data?.notifications ?? [])].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
     const rows = [['When', 'Severity', 'Title', 'Details', 'Read'], ...list.map((n) => [new Date(n.created_at).toLocaleString(), n.severity, n.title, n.body ?? '', n.read ? 'yes' : 'no'])];
-    saveFile(`meridian-alerts-${localDay()}.csv`, rows.map((r) => r.map(csvCell).join(',')).join('\r\n'), 'text/csv');
+    saveFile(`RunFex-alerts-${localDay()}.csv`, rows.map((r) => r.map(csvCell).join(',')).join('\r\n'), 'text/csv');
     toast(`Saved ${plural(list.length, 'alert')} as a CSV file`);
   },
   'compare-save'() {
@@ -4975,8 +4975,8 @@ const ACTIONS = {
     const took = (t) => (t.started_at && t.finished_at ? dur(Date.parse(t.finished_at) - Date.parse(t.started_at)) : null);
     const part = (t, d) => [`## ${t.name}`, '', ...[['Status', t.status], ['By', t.runner_label ?? t.tool_name], ['Finished', t.finished_at ? new Date(t.finished_at).toLocaleString() : null], ['Took', took(t)]]
       .filter(([, v]) => v).map(([k, v]) => `- **${k}:** ${v}`), '', t.error ? `> Error: ${t.error}\n` : '', '### Result', '', d?.result ?? '_No result saved._', ''].join('\n');
-    const text = [`# Compare: ${c.a.name} / ${c.b.name}`, '', part(c.a, c.da), part(c.b, c.db), `_Saved from Meridian on ${new Date().toLocaleString()}._`, ''].join('\n');
-    saveFile('meridian-compare.md', text, 'text/markdown');
+    const text = [`# Compare: ${c.a.name} / ${c.b.name}`, '', part(c.a, c.da), part(c.b, c.db), `_Saved from RunFex on ${new Date().toLocaleString()}._`, ''].join('\n');
+    saveFile('RunFex-compare.md', text, 'text/markdown');
     toast('Saved the comparison as a Markdown file');
   },
   'tag-go'(el) {
@@ -4987,7 +4987,7 @@ const ACTIONS = {
   },
   'activity-csv'() {
     const rows = [['Day (UTC)', 'Finished', 'Failed'], ...(S.stats?.activity ?? []).map((d) => [d.day, d.completed, d.failed])];
-    saveFile(`meridian-activity-${localDay()}.csv`, rows.map((r) => r.map(csvCell).join(',')).join('\r\n'), 'text/csv');
+    saveFile(`RunFex-activity-${localDay()}.csv`, rows.map((r) => r.map(csvCell).join(',')).join('\r\n'), 'text/csv');
     toast('Saved the last 12 weeks as a CSV file');
   },
   'task-select'() {
@@ -5189,12 +5189,12 @@ const ACTIONS = {
       if (el.isConnected) el.disabled = false;
     }
   },
-  /** Cloud sync's nudge: keep Meridian in the tray (and start it at sign-in) so backups keep going. */
+  /** Cloud sync's nudge: keep RunFex in the tray (and start it at sign-in) so backups keep going. */
   async 'keep-running'(el) {
     el.disabled = true;
     const login = el.dataset.login === '1';
     await api('/api/settings', { method: 'PUT', body: { desktop: { keep_running: true, ...(login ? { open_at_login: true } : {}) } } });
-    toast(login ? 'Meridian keeps running in the tray and starts when you sign in' : 'Meridian keeps running in the tray when you close its window');
+    toast(login ? 'RunFex keeps running in the tray and starts when you sign in' : 'RunFex keeps running in the tray when you close its window');
     await load({ force: true });
   },
   'go-cloud-sync'() {
@@ -5353,7 +5353,7 @@ const ACTIONS = {
     toast('Two-step verification is on');
   },
   'save-codes'() {
-    saveFile('meridian-recovery-codes.txt', new Blob([$('#sec-codes-raw').textContent], { type: 'text/plain' }));
+    saveFile('RunFex-recovery-codes.txt', new Blob([$('#sec-codes-raw').textContent], { type: 'text/plain' }));
   },
   async 'sec-end'(el) {
     el.disabled = true;
@@ -5467,7 +5467,7 @@ const ACTIONS = {
     try {
       const r = await api('/api/update/install', { method: 'POST' });
       clearTimeout(S.timer);
-      openPanel('Updating', `<div class="updating"><span class="spin"></span><div><b>Installing version ${esc(r.version)}</b><p class="muted small">Meridian closes now and opens again by itself in a minute. Your data and settings stay as they are.</p></div></div>`, { center: true, focus: false });
+      openPanel('Updating', `<div class="updating"><span class="spin"></span><div><b>Installing version ${esc(r.version)}</b><p class="muted small">RunFex closes now and opens again by itself in a minute. Your data and settings stay as they are.</p></div></div>`, { center: true, focus: false });
     } catch (err) {
       if (el.isConnected) {
         el.disabled = false;
@@ -5709,7 +5709,7 @@ const ACTIONS = {
     try {
       const res = await fetch(`/api/ratings/export?${q}`, { headers: { 'x-acc-request': '1' } });
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? 'Couldn’t make the file. Try again.');
-      const name = /filename="([\w.-]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'meridian-ratings.csv';
+      const name = /filename="([\w.-]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'RunFex-ratings.csv';
       saveFile(name, await res.blob());
       toast('Saved your ratings as a CSV file');
     } catch (err) {
@@ -5826,7 +5826,7 @@ const ACTIONS = {
     if (S.data?.settings) S.data.settings.ratings_ask = false;
     renderPage();
     ($('#ratings-title') ?? $('#content'))?.focus();
-    toast('Meridian won’t ask about recent work again. Turn it back on in Settings → Smart routing.');
+    toast('RunFex won’t ask about recent work again. Turn it back on in Settings → Smart routing.');
   },
   /** An AI team that stopped partway: a new attempt that keeps the steps it finished and starts where it stopped. */
   async 'task-resume'(el) {
@@ -6136,7 +6136,7 @@ async function onChange(e) {
     if (!file) return;
     try {
       const b = JSON.parse(await file.text());
-      if (b?.format !== 'ai-command-center-backup') throw new Error('That file isn’t a Meridian backup.');
+      if (b?.format !== 'ai-command-center-backup') throw new Error('That file isn’t a RunFex backup.');
       S.pendingRestore = b;
       $('#restore-confirm').innerHTML = `<div class="callout warn restore-box">
         <b>Restore the backup from ${esc(String(b.exported_at ?? '').slice(0, 10) || 'an unknown date')}?</b>
@@ -6203,7 +6203,7 @@ async function onChange(e) {
       await load({ force: true });
       const sc = S.data.shortcut;
       const busy = el.value !== 'off' && sc && !sc.registered;
-      toast(el.value === 'off' ? 'Shortcut turned off' : busy ? `Another program is using ${el.value}. Choose other keys.` : `Press ${el.value} in any program to bring Meridian forward`, busy);
+      toast(el.value === 'off' ? 'Shortcut turned off' : busy ? `Another program is using ${el.value}. Choose other keys.` : `Press ${el.value} in any program to bring RunFex forward`, busy);
     } catch (err) {
       toast(err.message, true);
     }

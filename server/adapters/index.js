@@ -43,7 +43,7 @@ function tracked(id, name, vendor, notes, capabilities = manual) {
 export const CLAUDE_ASSISTANT = {
   id: 'claude-assistant',
   name: 'Assistant (built in)',
-  vendor: 'Meridian',
+  vendor: 'RunFex',
   kind: 'builtin',
   description: 'The assistant working inside this app: the chat, background tasks and the AI summary.',
   credential: null,

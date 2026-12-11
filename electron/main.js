@@ -4,14 +4,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { moveAppFolder } from './migrate.js';
-import { handOffTarget, isNormalLaunch, parseInstallLocation, samePath, shortcutsToRepair } from './identity.js';
+import { canManageInstalledWindowsIntegration, handOffTarget, isNormalLaunch, parseInstallLocation, samePath, shortcutsToRepair } from './identity.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ICON = path.join(root, 'public', 'icon-512.png');
 // The window buttons' colors, matching the app's frame in each theme.
 const TITLE_BAR = { dark: { color: '#141414', symbolColor: '#b5b5b5' }, light: { color: '#f0f0f0', symbolColor: '#4a4a4a' } };
 const TITLE_BAR_HEIGHT = 35;
-// The keys you can choose (Settings → Desktop app) to bring Meridian forward from any program, as Electron names them.
+// The keys you can choose (Settings → Desktop app) to bring RunFex forward from any program, as Electron names them.
 const ACCELERATORS = { 'Ctrl+Alt+M': 'Control+Alt+M', 'Ctrl+Alt+Space': 'Control+Alt+Space', 'Ctrl+Shift+Space': 'Control+Shift+Space' };
 
 // The app ID stays the same through the rename to Meridian, so installs update in place and keep their taskbar pin.
@@ -49,7 +49,10 @@ const isInstalledCopy = () => Boolean(INSTALL_DIR) && samePath(path.dirname(real
  * after the program (Meridian.exe → "Meridian"), pointing at that copy. A test or development copy would take over
  * Meridian's own Start menu shortcut, so the installed-copy check comes first.
  */
-const canNotify = () => (process.platform !== 'win32' || isInstalledCopy()) && Notification.isSupported();
+// Keep the launch context before boot sets a default ACC_DATA_DIR for the server.
+const launchContext = { argv: process.argv.slice(), env: { ACC_DATA_DIR: process.env.ACC_DATA_DIR } };
+const mayManageInstalledWindowsIntegration = () => canManageInstalledWindowsIntegration({ ...launchContext, installed: isInstalledCopy() });
+const canNotify = () => (process.platform !== 'win32' || mayManageInstalledWindowsIntegration()) && Notification.isSupported();
 
 /**
  * Opened through a shortcut that points at another copy of Meridian (see identity.js): open the installed one
@@ -69,12 +72,13 @@ function handOffToInstalledCopy() {
 
 /** The installed copy points Meridian's Start menu, desktop and taskbar shortcuts back at itself (see identity.js). */
 function repairShortcuts() {
-  if (!isInstalledCopy() || !isNormalLaunch()) return;
+  if (!mayManageInstalledWindowsIntegration()) return;
   const files = [
     path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Meridian.lnk'),
     path.join(app.getPath('desktop'), 'Meridian.lnk'),
     path.join(app.getPath('appData'), 'Microsoft', 'Internet Explorer', 'Quick Launch', 'User Pinned', 'TaskBar', 'Meridian.lnk'),
   ];
+  for (const file of [...files]) files.push(path.join(path.dirname(file), 'RunFex.lnk'));
   const shortcuts = [];
   for (const file of files) {
     try {
@@ -101,12 +105,18 @@ function repairShortcuts() {
  */
 function moveDataFromOldName() {
   const legacy = path.join(app.getPath('appData'), 'AI Command Center');
-  const current = app.getPath('userData');
-  // Only the installed app, using its normal folder: never a copy started with its own folder (--user-data-dir)
-  // or its own data folder (ACC_DATA_DIR), and never when running from source.
-  if (!app.isPackaged || process.env.ACC_DATA_DIR || process.argv.some((a) => a.startsWith('--user-data-dir'))) return;
-  if (path.resolve(current) !== path.resolve(path.join(app.getPath('appData'), app.getName()))) return;
-  if (moveAppFolder(legacy, current) === 'keep-legacy') app.setPath('userData', legacy);
+  // Keep the pre-rebrand profile location (including Electron session storage), even on fresh installs.
+  if (!app.isPackaged || !isNormalLaunch(launchContext)) return;
+  const appData = app.getPath('appData');
+  const configured = app.getPath('userData');
+  if (!samePath(configured, path.join(appData, app.getName()))) return;
+  const current = path.join(appData, 'Meridian');
+  const result = moveAppFolder(legacy, current);
+  const profile = result === 'keep-legacy' ? legacy : current;
+  fs.mkdirSync(profile, { recursive: true });
+  app.setPath('userData', profile);
+  // Electron initializes its Chromium session path separately; keep cookies and localStorage in the same legacy profile.
+  app.setPath('sessionData', profile);
 }
 moveDataFromOldName();
 
@@ -116,10 +126,10 @@ moveDataFromOldName();
  * name and version values.
  */
 function syncInstalledAppsEntry() {
-  if (!isInstalledCopy()) return;
+  if (!mayManageInstalledWindowsIntegration()) return;
   execFile('reg', ['query', UNINSTALL_KEY], { windowsHide: true }, (err, out) => {
     if (err) return; // installed some other way: leave it alone
-    const want = { DisplayName: `Meridian ${app.getVersion()}`, DisplayVersion: app.getVersion() };
+    const want = { DisplayName: `RunFex ${app.getVersion()}`, DisplayVersion: app.getVersion() };
     for (const [name, value] of Object.entries(want)) {
       const has = new RegExp(String.raw`\s${name}\s+REG_SZ\s+(.*)`).exec(out)?.[1]?.trim();
       if (has !== value) execFile('reg', ['add', UNINSTALL_KEY, '/v', name, '/t', 'REG_SZ', '/d', value, '/f'], { windowsHide: true }, () => {});
@@ -129,7 +139,7 @@ function syncInstalledAppsEntry() {
 
 /** Shortcuts named "AI Command Center" that now point at a program that no longer exists are removed. */
 function removeDeadOldShortcuts() {
-  if (process.platform !== 'win32' || !app.isPackaged) return;
+  if (!mayManageInstalledWindowsIntegration()) return;
   const links = [
     path.join(app.getPath('desktop'), 'AI Command Center.lnk'),
     path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'AI Command Center.lnk'),
@@ -172,9 +182,9 @@ if (handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
   function updateTrayMenu() {
     if (!tray) return;
     const busy = busyCount();
-    tray.setToolTip(busy ? `Meridian · ${busy} task${busy === 1 ? '' : 's'} running` : 'Meridian');
+    tray.setToolTip(busy ? `RunFex · ${busy} task${busy === 1 ? '' : 's'} running` : 'RunFex');
     tray.setContextMenu(Menu.buildFromTemplate([
-      { label: 'Open Meridian', click: () => showWindow() },
+      { label: 'Open RunFex', click: () => showWindow() },
       { label: busy ? `${busy} task${busy === 1 ? '' : 's'} running` : 'Nothing running', enabled: false },
       { label: 'Tasks', click: () => showWindow('#tasks') },
       { type: 'separator' },
@@ -201,7 +211,7 @@ if (handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
     ensureTray();
     win.hide();
     if (firstTime && canNotify()) {
-      new Notification({ title: 'Meridian is still running', body: 'Tasks, syncs and alerts keep going. Open it again from the icon in the system tray.', icon: ICON, silent: true }).show();
+      new Notification({ title: 'RunFex is still running', body: 'Tasks, syncs and alerts keep going. Open it again from the icon in the system tray.', icon: ICON, silent: true }).show();
     }
   }
 
@@ -216,7 +226,7 @@ if (handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
   let shortcut = null; // the accelerator registered now
   let shortcutTimer = null;
   /**
-   * The keys that bring Meridian forward from any program. Off until you choose keys in Settings. If another program
+   * The keys that bring RunFex forward from any program. Off until you choose keys in Settings. If another program
    * already holds them, Settings says so, and the app tries again every minute in case that program lets go.
    */
   function applyShortcut(keys) {
@@ -280,7 +290,7 @@ if (handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
       height: 860,
       minWidth: 380,
       minHeight: 560,
-      title: 'Meridian',
+      title: 'RunFex',
       icon: ICON,
       backgroundColor: TITLE_BAR[startTheme].color, // matches the page, so there's no flash
       titleBarStyle: 'hidden',
@@ -308,7 +318,7 @@ if (handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
       if (!busy) return;
       const choice = dialog.showMessageBoxSync(win, {
         type: 'question',
-        title: 'Meridian',
+        title: 'RunFex',
         message: `${busy} task${busy === 1 ? ' is' : 's are'} still running`,
         detail: 'If you quit, they stop. In the background they keep going, and the app stays in the system tray until you quit it there.',
         buttons: ['Keep running in the background', 'Quit anyway', 'Cancel'],
@@ -414,7 +424,7 @@ if (handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
     });
 
     // If the page's scripts didn't load (Windows pauses the network around sleep, and a load caught in that fails), the
-    // window would show "Loading Meridian…" for good. When the app hasn't started a few seconds after a load, load it
+    // window would show "Loading RunFex…" for good. When the app hasn't started a few seconds after a load, load it
     // again, a few times at most.
     let reloads = 0;
     win.webContents.on('did-finish-load', () => {
@@ -439,7 +449,7 @@ if (handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
     repairShortcuts();
     return boot();
   }).catch((err) => {
-    dialog.showErrorBox('Meridian could not start', String(err?.stack ?? err));
+    dialog.showErrorBox('RunFex could not start', String(err?.stack ?? err));
     app.quit();
   });
 

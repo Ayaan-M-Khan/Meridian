@@ -107,7 +107,7 @@ export function demoProjects(now = new Date()) {
     cc: { id: 'claude-code', name: 'Claude Code', vendor: 'Anthropic' },
     cx: { id: 'codex', name: 'Codex', vendor: 'OpenAI' },
     gh: { id: 'copilot-cli', name: 'GitHub Copilot', vendor: 'GitHub' },
-    team: { id: 'team', name: 'AI team', vendor: 'Meridian' },
+    team: { id: 'team', name: 'AI team', vendor: 'RunFex' },
   };
   const item = (task_id, kind, app, name, status, from, to, tokens, model, resume) => ({
     task_id, kind, app, name, status, started_at: ago(from), last_at: ago(to), tokens, model,

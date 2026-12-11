@@ -159,5 +159,5 @@ test('backups leave out every secret, and restoring brings tools, tasks and conv
   assert.equal(db.prepare("SELECT enabled FROM automations WHERE name = 'Long gone'").get().enabled, 0, 'a one-time run whose time passed comes back off');
   db.prepare('DELETE FROM automations').run();
   fs.rmSync(folder, { recursive: true, force: true });
-  assert.throws(() => restoreBackup({ format: 'something-else' }), /isn’t a Meridian backup/);
+  assert.throws(() => restoreBackup({ format: 'something-else' }), /isn’t a RunFex backup/);
 });

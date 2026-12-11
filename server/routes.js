@@ -343,7 +343,7 @@ export function apiRoutes(app) {
   app.post('/api/backup', async (req, res) => {
     await checkPassword(req.user.id, req.body?.password);
     const b = makeBackup(APP_VERSION);
-    res.setHeader('Content-Disposition', `attachment; filename="meridian-backup-${b.exported_at.slice(0, 10)}.json"`);
+    res.setHeader('Content-Disposition', `attachment; filename="RunFex-backup-${b.exported_at.slice(0, 10)}.json"`);
     res.json(b);
   });
   const afterRestore = () => {
@@ -498,7 +498,7 @@ export function apiRoutes(app) {
   app.get('/api/ratings/export', (req, res) => {
     const csv = ratingsCsv(ratingFilters(req.query));
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="meridian-ratings-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.setHeader('Content-Disposition', `attachment; filename="RunFex-ratings-${new Date().toISOString().slice(0, 10)}.csv"`);
     res.send(`\uFEFF${csv}`);
   });
   app.delete('/api/ratings/:id', (req, res) => {

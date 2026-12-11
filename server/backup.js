@@ -107,8 +107,8 @@ function restoreRatings(rows, now) {
  * stay connected: the backup's own connection to that tool gets the key, or without one it's added back.
  */
 export function restoreBackup(b, { keep = [] } = {}) {
-  if (!b || typeof b !== 'object' || b.format !== BACKUP_FORMAT) throw new HttpError(400, 'That file isn’t a Meridian backup.');
-  if (b.version !== 1) throw new HttpError(400, 'This backup was made by a newer version of Meridian. Update the app first.');
+  if (!b || typeof b !== 'object' || b.format !== BACKUP_FORMAT) throw new HttpError(400, 'That file isn’t a RunFex backup.');
+  if (b.version !== 1) throw new HttpError(400, 'This backup was made by a newer version of RunFex. Update the app first.');
   const integrations = arr(b.integrations, 'tools').filter((i) => i && Number.isInteger(i.id) && adapters[i.adapter]);
   const counts = { tools: integrations.length, tasks: arr(b.tasks, 'tasks').length, conversations: arr(b.assistant_threads, 'conversations').length };
 
@@ -166,7 +166,7 @@ export function restoreBackup(b, { keep = [] } = {}) {
         const schedule = cleanSchedule(typeof a.schedule === 'string' ? JSON.parse(a.schedule) : a.schedule);
         // Every automation comes back switched off: a backup file could hold a prompt you never wrote, so you look at
         // each one and turn it on yourself. Its folder goes through the same checks as when you choose one (a full
-        // path to a folder that exists, not a drive root, your home folder or Meridian's data); one that fails them,
+        // path to a folder that exists, not a drive root, your home folder or RunFex's data); one that fails them,
         // or isn't on this computer, is left empty.
         let folder = null;
         if (a.mode !== 'compare' && typeof a.folder === 'string' && a.folder.trim()) {

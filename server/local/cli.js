@@ -54,7 +54,7 @@ export function unwrapShim(file, text = fs.readFileSync(file, 'utf8')) {
   const targets = [...text.matchAll(/"?%~?dp0%?\\([^"%\r\n]+\.(?:js|mjs|cjs|exe))"?/gi)].map((m) => m[1].trim()).filter((t) => !/^node(\.exe)?$/i.test(t));
   const target = targets.at(-1);
   if (!target) return null;
-  const abs = path.resolve(path.dirname(file), target);
+  const abs = path.resolve(path.dirname(file), ...target.split('\\'));
   if (/\.exe$/i.test(abs)) return { command: abs, prefix: [], env: {} };
   const localNode = path.join(path.dirname(file), 'node.exe');
   if (exists(localNode)) return { command: localNode, prefix: [abs], env: {} };
@@ -104,7 +104,7 @@ export function childEnv(extra = {}) {
   const env = { ...process.env };
   const nested = Boolean(env.CLAUDECODE || env.CLAUDE_CODE_SESSION_ID);
   for (const k of Object.keys(env)) {
-    // Meridian's own settings (ACC_*: its encryption key, data folder, database) are never passed on: an AI app could
+    // RunFex's own settings (ACC_*: its encryption key, data folder, database) are never passed on: an AI app could
     // read them, and a prompt injection could make it print them.
     if (/^ACC_/i.test(k) || k === 'MERIDIAN_HANDED_OFF') delete env[k];
     else if (['ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS', 'MCP_CONNECTION_NONBLOCKING'].includes(k)) delete env[k];
@@ -212,7 +212,7 @@ const quoteWin = (s) => (/[\s"&|<>^()]/.test(s) ? `"${s.replace(/"/g, '""')}"` :
  * Opens a console window running a command, for sign-in and install steps that need the person to interact.
  * Windows only. The window stays open afterwards so any message can be read. Returns false elsewhere.
  */
-export function openConsole(command, args, { title = 'Meridian', cwd = os.homedir() } = {}) {
+export function openConsole(command, args, { title = 'RunFex', cwd = os.homedir() } = {}) {
   if (!IS_WIN) return false;
   const line = [command, ...args].map(quoteWin).join(' ');
   const script = `title ${title.replace(/[&|<>^"]/g, '')} & ${line} & echo. & echo You can close this window now.`;

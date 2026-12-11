@@ -49,11 +49,11 @@ test('the push check refuses force-pushes and remote deletes in every form, and 
   for (const args of [['push', '--force'], ['push', '-f', 'origin', 'main'], ['push', 'origin', 'main', '--force'], ['push', '--force-with-lease'], ['push', 'origin', '+main']]) {
     const r = run(repo, args, guard);
     assert.notEqual(r.status, 0, `git ${args.join(' ')} should be refused`);
-    assert.match(r.stderr, /Meridian blocked a push that would overwrite history on the remote \(refs\/heads\/main\)/);
+    assert.match(r.stderr, /RunFex blocked a push that would overwrite history on the remote \(refs\/heads\/main\)/);
   }
   const del = run(repo, ['push', 'origin', '--delete', 'feature'], guard);
   assert.notEqual(del.status, 0);
-  assert.match(del.stderr, /Meridian blocked deleting refs\/heads\/feature on the remote/);
+  assert.match(del.stderr, /RunFex blocked deleting refs\/heads\/feature on the remote/);
   assert.equal(run(remote, ['rev-parse', '--verify', '-q', 'feature']).status, 0, 'the remote branch is still there');
   assert.notEqual(ok(remote, ['log', '-1', '--format=%s', 'main']), 'Second, reworded', 'the remote kept its history');
 

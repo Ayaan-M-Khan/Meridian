@@ -1,6 +1,6 @@
 /**
  * Projects: the folders your AI apps worked in, built from their sessions (read from each app's own logs on this
- * computer: the ones listed on Tasks) and the tasks Meridian ran in a folder. Each project lists which apps worked there, how
+ * computer: the ones listed on Tasks) and the tasks RunFex ran in a folder. Each project lists which apps worked there, how
  * many sessions, their tokens and when, newest first.
  *
  * Resume opens a session again in its own app, in its own folder, continuing that conversation. Each app's command
@@ -88,7 +88,7 @@ const appOf = (row) => {
     const a = adapters[row.adapter];
     return { id: row.adapter, name: a?.name ?? row.tool_name, vendor: a?.vendor ?? null };
   }
-  if (row.kind === 'team') return { id: 'team', name: 'AI team', vendor: 'Meridian' };
+  if (row.kind === 'team') return { id: 'team', name: 'AI team', vendor: 'RunFex' };
   const a = adapters[row.runner];
   return { id: row.runner ?? 'claude-api', name: a?.engine?.label ?? a?.name ?? 'Claude API', vendor: a?.vendor ?? 'Anthropic' };
 };
@@ -121,7 +121,7 @@ export function listProjects() {
   for (const r of rows) {
     const d = parse(r.detail);
     const folder = typeof d?.folder === 'string' && d.folder ? d.folder : null;
-    if (!folder && r.kind !== 'session') continue; // a Meridian task without a folder isn't in a project
+    if (!folder && r.kind !== 'session') continue; // a RunFex task without a folder isn't in a project
     const key = folder ? keyOf(folder) : '';
     const g = groups.get(key) ?? { key, folder, rows: [] };
     if (folder && (!g.latest || r.updated_at > g.latest)) {

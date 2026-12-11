@@ -98,9 +98,9 @@ test('projects: sessions grouped by folder, with their apps, tokens and newest f
   assert.deepEqual(names.slice(0, 2), ['Notes', 'shop-app'], 'the most recently active first');
   assert.equal(names.at(-1), 'Folder not recorded', 'sessions without a folder come last');
   const shopP = projects.find((p) => p.name === 'shop-app');
-  if (process.platform === 'win32') assert.equal(shopP.sessions, 3, 'the same folder in another case is the same project');
-  assert.deepEqual(shopP.apps.map((a) => a.id).sort(), (process.platform === 'win32' ? ['claude-code', 'codex', 'gemini-cli'] : ['claude-code', 'gemini-cli']).sort());
-  assert.equal(shopP.tokens, (process.platform === 'win32' ? 1200 + 600 : 1200) + 360);
+  assert.equal(shopP.sessions, 3, 'all three sessions group under the same folder');
+  assert.deepEqual(shopP.apps.map((a) => a.id).sort(), ['claude-code', 'codex', 'gemini-cli']);
+  assert.equal(shopP.tokens, 1200 + 600 + 360);
   assert.equal(shopP.exists, true);
   assert.equal(shopP.items[0].name, 'Explain the payment flow', 'newest session first');
   const notesP = projects.find((p) => p.name === 'Notes');
