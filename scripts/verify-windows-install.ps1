@@ -68,6 +68,8 @@ db.prepare('INSERT INTO sessions(token_hash,user_id,expires_at,created_at,last_s
 const row = db.prepare("SELECT value FROM settings WHERE key='settings'").get();
 const settings = { ...(row ? JSON.parse(row.value) : {}), monthly_ceiling_usd: 123.45, desktop: { check_updates: false } };
 db.prepare('INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)').run('settings',JSON.stringify(settings));
+db.prepare('INSERT INTO assistant_threads(title,messages,created_at,updated_at) VALUES(?,?,?,?)')
+  .run('RunFex CI saved conversation','[]',new Date(t).toISOString(),new Date(t).toISOString());
 db.close();
 '@
     $fixturePath = Join-Path $root 'seed.cjs'
@@ -82,6 +84,8 @@ db.close();
     if ($user.username -ne 'runfex-ci-fixture') { throw 'The existing login session did not survive.' }
     $state = Invoke-RestMethod 'http://127.0.0.1:4317/api/state' -Headers $headers
     if ($state.settings.monthly_ceiling_usd -ne 123.45) { throw 'The existing settings did not survive.' }
+    $threads = Invoke-RestMethod 'http://127.0.0.1:4317/api/assistant/threads' -Headers $headers
+    if (-not ($threads | Where-Object { $_.title -eq 'RunFex CI saved conversation' })) { throw 'The saved conversation did not survive.' }
     if (Test-Path -LiteralPath (Join-Path $env:APPDATA 'RunFex')) { throw 'Upgrade created a new profile.' }
   }
   if ((Get-Item -LiteralPath $exe).VersionInfo.ProductName -cne 'RunFex') { throw 'Executable metadata is not RunFex.' }

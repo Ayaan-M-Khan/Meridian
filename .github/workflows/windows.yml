@@ -6,9 +6,42 @@ on:
 permissions:
   contents: read
 jobs:
-  verify:
+  package:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist -- --publish never
+      - name: Verify the packaged installer and release metadata
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $filename = "RunFex-Setup-$version.exe"
+          foreach ($file in @($filename, "$filename.blockmap", 'latest.yml')) {
+            if (!(Test-Path -LiteralPath "dist/$file" -PathType Leaf)) { throw "Missing $file" }
+          }
+          $metadata = Get-Content dist/latest.yml -Raw
+          if ($metadata -cnotmatch "(?m)^path: $([regex]::Escape($filename))\r?$") { throw 'Wrong installer in latest.yml' }
+          $hash = [Convert]::ToBase64String([Convert]::FromHexString((Get-FileHash "dist/$filename" -Algorithm SHA512).Hash))
+          if ($metadata -cnotmatch "(?m)^sha512: $([regex]::Escape($hash))\r?$") { throw 'Installer digest does not match latest.yml' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RunFex-Windows-x64-check
+          path: |
+            dist/RunFex-Setup-*.exe
+            dist/RunFex-Setup-*.exe.blockmap
+            dist/latest.yml
+          if-no-files-found: error
+  install:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
@@ -18,20 +51,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-          cache: npm
-      - run: npm ci
-      - if: matrix.scenario == 'fresh'
-        run: npm test
-      - run: npm run dist -- --publish never
-      - name: Smoke-test installed app
-        shell: pwsh
-        run: ./scripts/verify-windows-install.ps1 -Scenario ${{ matrix.scenario }}
-      - uses: actions/upload-artifact@v4
-        if: matrix.scenario == 'fresh'
+      - uses: actions/download-artifact@v4
         with:
           name: RunFex-Windows-x64-check
-          path: |
-            dist/RunFex-Setup-*.exe
-            dist/RunFex-Setup-*.exe.blockmap
-            dist/latest.yml
-          if-no-files-found: error
+          path: dist
+      - name: Smoke-test the packaged app
+        shell: pwsh
+        run: ./scripts/verify-windows-install.ps1 -Scenario ${{ matrix.scenario }}
