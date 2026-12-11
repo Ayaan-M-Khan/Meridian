@@ -2,6 +2,7 @@
 // installs a download that matches the SHA-256 digest GitHub publishes for it (server/updates.js).
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { spawn } from 'node:child_process';
 import test from 'node:test';
 import { UPDATE_ARGS, startInstaller } from '../electron/launch.js';
 
@@ -20,6 +21,7 @@ test('the installer is started with the updater’s flags, detached, and confirm
   const calls = [];
   const pid = await startInstaller('C:\\tmp\\meridian-update\\RunFex-Setup-9.0.0.exe', {
     spawnImpl: fakeSpawn((c) => { c.pid = 4242; c.emit('spawn'); }, calls),
+    settleMs: 15,
   });
   assert.equal(pid, 4242);
   assert.deepEqual(UPDATE_ARGS, ['/S', '--updated', '--force-run']);
@@ -35,7 +37,15 @@ test('an installer that can’t start keeps the app open with a reason, and a re
   await assert.rejects(startInstaller('x.exe', { spawnImpl: fakeSpawn((c) => c.emit('exit', 2)) }), /exit code 2/);
   await assert.rejects(startInstaller('x.exe', { spawnImpl: fakeSpawn(() => {}), timeoutMs: 30 }), /did not start in time/);
   // An interrupted first attempt doesn't stop the next one.
-  assert.equal(await startInstaller('x.exe', { spawnImpl: fakeSpawn((c) => { c.pid = 7; c.emit('spawn'); }) }), 7);
+  assert.equal(await startInstaller('x.exe', { spawnImpl: fakeSpawn((c) => { c.pid = 7; c.emit('spawn'); }), settleMs: 15 }), 7);
+});
+
+test('the updater reports an installer that starts and then aborts during handoff', async () => {
+  await assert.rejects(startInstaller(process.execPath, {
+    spawnImpl: spawn,
+    args: ['-e', 'process.exit(2)'],
+    settleMs: 2000,
+  }), /closed before it could take over \(exit code 2\)/);
 });
 
 test('a download without a published digest is refused before anything runs', async () => {
