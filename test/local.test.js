@@ -848,7 +848,7 @@ test('a follow-up continues a finished task: same kind of run, and it sees the e
 test('updates: release links under the repository’s old name are still trusted, and nothing else is', async () => {
   const { checkForUpdate, updateView } = await import('../server/updates.js');
   const { setRaw } = await import('../server/db.js');
-  const rel = (url) => async () => new Response(JSON.stringify({ tag_name: 'v9.1.0', html_url: 'https://github.com/Ayaan-M-Khan/ai-command-center/releases/tag/v9.1.0', assets: [{ name: 'Meridian-Setup-9.1.0.exe', browser_download_url: url, size: 10 }] }), { status: 200 });
+  const rel = (url, digest = `sha256:${'a'.repeat(64)}`) => async () => new Response(JSON.stringify({ tag_name: 'v9.1.0', html_url: 'https://github.com/Ayaan-M-Khan/ai-command-center/releases/tag/v9.1.0', assets: [{ name: 'Meridian-Setup-9.1.0.exe', browser_download_url: url, size: 10, digest }] }), { status: 200 });
   globalThis.accInstallUpdate = async () => {};
   try {
     await checkForUpdate({ force: true, current: '1.0.0', fetchImpl: rel('https://github.com/Ayaan-M-Khan/ai-command-center/releases/download/v9.1.0/Meridian-Setup-9.1.0.exe'), gh: async () => null });
@@ -862,6 +862,9 @@ test('updates: release links under the repository’s old name are still trusted
     assert.equal(updateView('1.0.0').can_install, false, 'another repository is never trusted');
     await checkForUpdate({ force: true, current: '1.0.0', fetchImpl: rel('https://github.com/Ayaan-M-Khan/RunFex2/releases/download/v9.1.0/RunFex-Setup-9.1.0.exe'), gh: async () => null });
     assert.equal(updateView('1.0.0').can_install, false, 'a similarly named repository is not an alias');
+    await checkForUpdate({ force: true, current: '1.0.0', fetchImpl: rel('https://github.com/Ayaan-M-Khan/RunFex/releases/download/v9.1.0/RunFex-Setup-9.1.0.exe', null), gh: async () => null });
+    assert.equal(updateView('1.0.0').can_install, false, 'an installer without a published SHA-256 digest is never one-click');
+    assert.equal(updateView('1.0.0').available, true, 'the release page is still offered');
   } finally {
     delete globalThis.accInstallUpdate;
     setRaw('update_check', undefined);

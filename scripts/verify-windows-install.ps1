@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][ValidateSet('fresh','upgrade','upgrade-default')][string]$Scenario)
+param([Parameter(Mandatory)][ValidateSet('fresh','upgrade','upgrade-default','upgrade-interrupted')][string]$Scenario)
 $ErrorActionPreference = 'Stop'
 # This script intentionally exercises the production installer identity. Never run it on a host install.
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
@@ -91,6 +91,20 @@ db.close();
     $token = [guid]::NewGuid().ToString('N')
     node $fixturePath $db $token
     if ($LASTEXITCODE -ne 0) { throw 'Could not seed the disposable legacy profile.' }
+    if ($Scenario -eq 'upgrade-interrupted') {
+      # As in the app: the old copy is still running when the updater starts the installer. This first attempt is
+      # stopped part-way (as a crash, sign-out or power loss would), and must leave the profile untouched.
+      Start-Process -FilePath $exe -ArgumentList '--hidden' -WindowStyle Hidden | Out-Null
+      Wait-App '1.33.0' @{ Cookie = "acc_session=$token" } | Out-Null
+      $first = Start-Process -FilePath $candidate -ArgumentList '/S --updated --force-run' -WindowStyle Hidden -PassThru
+      Start-Sleep -Seconds 4
+      if ($first.HasExited) { Write-Host "First attempt already finished ($($first.ExitCode)); the retry still has to succeed." }
+      else { taskkill /PID $first.Id /T /F | Out-Null; Write-Host 'Stopped the first installer attempt part-way.' }
+      Stop-FixtureApp
+      foreach ($f in @($db, (Join-Path $profilePath 'Local Storage'))) {
+        if (!(Test-Path -LiteralPath $f)) { throw "An interrupted update removed profile data: $f" }
+      }
+    }
     # Same flags as the desktop updater. Do not start RunFex manually: this tests installer relaunch.
     Install-Checked $candidate '/S --updated --force-run'
     $headers = @{ Cookie = "acc_session=$token" }

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { moveAppFolder } from './migrate.js';
+import { startInstaller } from './launch.js';
 import { canManageInstalledWindowsIntegration, handOffTarget, isNormalLaunch, parseInstallLocation, samePath, shortcutsToRepair } from './identity.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -397,7 +398,14 @@ if (handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
       // Anything changed since the last cloud copy goes up before the installer takes over (at most 10 seconds).
       await backUpBeforeExit({ ms: 10_000 });
       exitBackupDone = true;
-      spawn(resolved, ['/S', '--updated', '--force-run'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      // Quit only once Windows has started the installer. If it can't start (blocked, removed), the app stays open,
+      // Settings shows why, and the update can be tried again (electron/launch.js).
+      try {
+        await startInstaller(resolved, { spawnImpl: spawn });
+      } catch (err) {
+        exitBackupDone = false;
+        throw err;
+      }
       // Give the page time to show that the app is restarting, then get out of the installer's way.
       setTimeout(() => {
         quitting = true;
